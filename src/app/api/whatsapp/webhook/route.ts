@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { answerLocally, askConfiguredModel, type AssistantContext } from "@/lib/assistant";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
@@ -21,6 +21,26 @@ function newId(prefix: string) {
   return `${prefix}_${randomUUID().replaceAll("-", "").slice(0, 16)}`;
 }
 
+/**
+ * Meta signs every webhook body with the app secret. Without this check anyone
+ * who learns the URL can post fake customer messages, which would make the
+ * assistant send WhatsApp replies to any number they choose.
+ *
+ * When WHATSAPP_APP_SECRET is missing we cannot verify, so we log loudly and
+ * continue — refusing would take the live line down until the secret is added.
+ */
+function signatureState(rawBody: string, header: string | null) {
+  const secret = process.env.WHATSAPP_APP_SECRET;
+  if (!secret) return "unconfigured" as const;
+  if (!header?.startsWith("sha256=")) return "invalid" as const;
+
+  const expected = createHmac("sha256", secret).update(rawBody).digest("hex");
+  const given = header.slice("sha256=".length);
+  if (given.length !== expected.length) return "invalid" as const;
+
+  return timingSafeEqual(Buffer.from(given), Buffer.from(expected)) ? "valid" as const : "invalid" as const;
+}
+
 export async function GET(request: Request) {
   const url = new URL(request.url);
   const mode = url.searchParams.get("hub.mode");
@@ -34,7 +54,29 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const payload = await request.json().catch(() => null);
+  // The signature covers the exact bytes Meta sent, so read text before JSON.
+  const rawBody = await request.text().catch(() => "");
+  const signature = signatureState(
+    rawBody,
+    request.headers.get("x-hub-signature-256"),
+  );
+
+  if (signature === "unconfigured") {
+    console.warn(
+      "WHATSAPP_APP_SECRET is not set, so webhook signatures are not checked. " +
+        "Add it from Meta → App settings → Basic → App secret.",
+    );
+  } else if (signature === "invalid") {
+    console.warn("Rejected a webhook call with a missing or wrong signature.");
+    return new NextResponse("Invalid signature", { status: 401 });
+  }
+
+  let payload: unknown = null;
+  try {
+    payload = JSON.parse(rawBody);
+  } catch {
+    payload = null;
+  }
   const inbound = parseInboundMessage(payload);
 
   // Always acknowledge quickly so Meta does not retry.

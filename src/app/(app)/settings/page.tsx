@@ -170,8 +170,22 @@ export default function SettingsPage() {
                   </p>
                 </div>
               </div>
-              <Badge tone={business.whatsapp_connected ? "brand" : "neutral"}>
-                {business.whatsapp_connected ? "Live" : "Off"}
+              {/* "Live" only when the number can actually receive: a switched-on
+                  line with no Meta ID would silently drop every message. */}
+              <Badge
+                tone={
+                  business.whatsapp_connected && phoneId
+                    ? "brand"
+                    : business.whatsapp_connected
+                      ? "alert"
+                      : "neutral"
+                }
+              >
+                {business.whatsapp_connected && phoneId
+                  ? "Live"
+                  : business.whatsapp_connected
+                    ? "Missing ID"
+                    : "Off"}
               </Badge>
             </div>
 

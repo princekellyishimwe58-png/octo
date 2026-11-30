@@ -1,12 +1,20 @@
 import { NextResponse } from "next/server";
 import { sendWhatsAppText } from "@/lib/whatsapp";
+import { getSupabaseUser, supabaseAuthEnabled } from "@/lib/supabase/server";
 
 /**
  * POST /api/whatsapp/send
  * Used for booking confirmations, reschedules and owner replies.
  * Without WhatsApp keys it reports `simulated: true` so the UI can stay honest.
+ *
+ * Only a signed-in owner may use this: an open endpoint here would let anyone
+ * send messages from the business's number at the owner's expense.
  */
 export async function POST(request: Request) {
+  if (supabaseAuthEnabled() && !(await getSupabaseUser())) {
+    return NextResponse.json({ error: "Please sign in again." }, { status: 401 });
+  }
+
   let body: { to?: string; body?: string };
   try {
     body = await request.json();

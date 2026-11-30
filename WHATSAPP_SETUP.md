@@ -54,6 +54,23 @@ You should see a list containing **octo-server-1**.
 **Checkpoint:** you have a long string starting with `EAA` on your clipboard.
 Keep it there for the next step.
 
+### 1d. If "Check with Meta" says *API access blocked*
+
+This is the one error that is not about the ID. The token exists but is not
+allowed to read your WhatsApp account, because a system user only sees the
+assets you give it.
+
+1. Business settings → **Users → System users** → **octo-server-1** →
+   **Assign assets** (or **Add assets**).
+2. Tab **WhatsApp Accounts** → tick `Octo` / `2179881482923576` →
+   **Full control** → **Assign**.
+3. Then redo 1b: **Generate token** → expiry **Never** → both
+   `whatsapp_business_messaging` and `whatsapp_business_management`.
+4. Replace `WHATSAPP_ACCESS_TOKEN` in Vercel and redeploy.
+
+A token made before the asset was assigned stays broken forever — it has to be
+generated again after the assignment, not just pasted again.
+
 ### 1c. If the Generate token button does nothing
 
 This happens in some browsers. Use the Graph API Explorer instead and accept
@@ -79,6 +96,7 @@ App **Octo Assistant** → permissions `whatsapp_business_messaging`,
 | `WHATSAPP_PHONE_NUMBER_ID` | `1433371373195279` |
 | `WHATSAPP_VERIFY_TOKEN` | any long random string **you invent**. Keep a copy — you type the same string into Meta in Part 5. |
 | `WHATSAPP_ACCESS_TOKEN` | the `EAA…` token from Part 1 |
+| `WHATSAPP_APP_SECRET` | optional but recommended: Meta → **App settings** → **Basic** → **App secret** → **Show**. Without it the webhook cannot tell a real Meta call from someone forging one. |
 
 To make a good verify token, run this in a terminal and copy the output:
 

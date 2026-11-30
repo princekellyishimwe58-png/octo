@@ -114,13 +114,35 @@ export async function verifyPhoneNumberId(phoneNumberId: string): Promise<Verify
     };
 
     if (!response.ok) {
-      console.error("WhatsApp verify failed", response.status, data.error?.message ?? "");
+      const detail = data.error?.message ?? "";
+      console.error("WhatsApp verify failed", response.status, detail);
+
+      // The three failures people actually hit, in plain language.
+      if (/api access blocked/i.test(detail)) {
+        return {
+          ok: false,
+          message:
+            "Meta blocked API access for this token. The token exists but isn't allowed to read your WhatsApp account — the system user has no WhatsApp account assigned. In Business settings → System users → octo-server-1 → Assign assets, add the WhatsApp account with full control, then generate a new Never-expiring token with whatsapp_business_messaging and whatsapp_business_management, paste it into Vercel and redeploy.",
+        };
+      }
+      if (/oauth|access token|session has expired/i.test(detail)) {
+        return {
+          ok: false,
+          message:
+            "Meta rejected the access token. Generate a new Never-expiring token (Part 1b of the setup guide) and update WHATSAPP_ACCESS_TOKEN in Vercel, then redeploy.",
+        };
+      }
+      if (/does not exist|cannot be found|unsupported get request|unknown path/i.test(detail)) {
+        return {
+          ok: false,
+          message:
+            "That ID doesn't exist on your account. Copy the phone number ID from Meta → WhatsApp → API Setup — it is the long number under your test number, not the phone number.",
+        };
+      }
+
       return {
         ok: false,
-        message:
-          response.status === 401
-            ? "Meta rejected the access token. Generate a new one and update WHATSAPP_ACCESS_TOKEN in Vercel."
-            : `Meta didn't recognise that ID. Double-check it in Meta → WhatsApp → API Setup. (${data.error?.message ?? "no detail"})`,
+        message: `Meta didn't accept that ID${detail ? ` (${detail})` : ""}. Double-check it in Meta → WhatsApp → API Setup.`,
       };
     }
 

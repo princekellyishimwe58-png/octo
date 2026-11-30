@@ -4,6 +4,7 @@ import {
   askConfiguredModel,
   type AssistantContext,
 } from "@/lib/assistant";
+import { getSupabaseUser, supabaseAuthEnabled } from "@/lib/supabase/server";
 
 /**
  * POST /api/assistant/reply
@@ -11,9 +12,20 @@ import {
  * The single reply endpoint used by "Test my assistant", the "Preview reply"
  * box fallback and the WhatsApp webhook. It tries the configured LLM (via n8n
  * or a provider) and falls back to the local, grounded engine.
+ *
+ * Callers must be signed in when auth is configured, otherwise this is a free
+ * LLM proxy for anyone who finds it. The tester falls back to the local engine
+ * if this returns 401, so a visitor still sees the assistant working.
  */
 
 export async function POST(request: Request) {
+  if (supabaseAuthEnabled() && !(await getSupabaseUser())) {
+    return NextResponse.json(
+      { error: "Sign in to test your assistant." },
+      { status: 401 },
+    );
+  }
+
   let body: { message?: string; context?: AssistantContext };
   try {
     body = await request.json();
