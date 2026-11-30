@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
-import { sendWhatsAppText, whatsappConfigured } from "@/lib/whatsapp";
+import { envWhatsAppLine, sendWhatsAppText, type WhatsAppLine } from "@/lib/whatsapp";
+import { businessForOwner } from "@/lib/whatsapp-server";
+import { businessLine } from "@/lib/whatsapp";
 import { getSupabaseUser, supabaseAuthEnabled } from "@/lib/supabase/server";
 
 /**
@@ -8,8 +10,16 @@ import { getSupabaseUser, supabaseAuthEnabled } from "@/lib/supabase/server";
  * Signed-in owners only — see the note in /api/whatsapp/send.
  */
 export async function POST(request: Request) {
-  if (supabaseAuthEnabled() && !(await getSupabaseUser())) {
-    return NextResponse.json({ error: "Please sign in again." }, { status: 401 });
+  let line: WhatsAppLine | null | undefined;
+
+  if (supabaseAuthEnabled()) {
+    const user = await getSupabaseUser();
+    if (!user) {
+      return NextResponse.json({ error: "Please sign in again." }, { status: 401 });
+    }
+    // Prefer the line saved in Settings; fall back to the env line.
+    const business = await businessForOwner(user.id);
+    line = businessLine(business?.whatsapp_phone_id) ?? undefined;
   }
 
   let body: { to?: string; businessName?: string };
@@ -29,7 +39,7 @@ export async function POST(request: Request) {
     );
   }
 
-  if (!whatsappConfigured) {
+  if (!(line ?? envWhatsAppLine())) {
     return NextResponse.json({
       sent: false,
       simulated: true,
@@ -40,6 +50,7 @@ export async function POST(request: Request) {
   const result = await sendWhatsAppText(
     to,
     `Hi! This is the Octo assistant for ${businessName} 👋 Reply with a question and I'll answer it.`,
+    line,
   );
 
   return NextResponse.json(result);

@@ -1,7 +1,7 @@
 # WhatsApp go-live checklist
 
 Everything in **Meta already exists** — the app, the business portfolio, the
-WhatsApp number and the system user. What is left is: put three secrets into
+WhatsApp number and the system user. What is left is: put the secrets into
 Vercel, then connect the number inside Octo, then point Meta's webhook at the
 app.
 
@@ -84,7 +84,7 @@ App **Octo Assistant** → permissions `whatsapp_business_messaging`,
 
 ---
 
-## Part 2 — Put three variables into Vercel
+## Part 2 — Put five variables into Vercel
 
 1. Open <https://vercel.com/dashboard> and click the **octo** project.
 2. **Settings** → **Environment Variables**.
@@ -96,7 +96,8 @@ App **Octo Assistant** → permissions `whatsapp_business_messaging`,
 | `WHATSAPP_PHONE_NUMBER_ID` | `1433371373195279` |
 | `WHATSAPP_VERIFY_TOKEN` | any long random string **you invent**. Keep a copy — you type the same string into Meta in Part 5. |
 | `WHATSAPP_ACCESS_TOKEN` | the `EAA…` token from Part 1 |
-| `WHATSAPP_APP_SECRET` | optional but recommended: Meta → **App settings** → **Basic** → **App secret** → **Show**. Without it the webhook cannot tell a real Meta call from someone forging one. |
+| `WHATSAPP_APP_SECRET` | Meta → **App settings** → **Basic** → **App secret** → **Show**. Without it the webhook cannot tell a real Meta call from someone forging one, and the Settings checklist shows it as missing. |
+| `CRON_SECRET` | `openssl rand -hex 24` (same trick as the verify token). Without it the reminder and daily-summary jobs refuse to run — they message real customers, so an open URL would be a "text everyone" button. Vercel sends this value automatically once it is saved. |
 
 To make a good verify token, run this in a terminal and copy the output:
 
@@ -138,8 +139,12 @@ belongs to +1 555 181-8705."*
 Underneath the buttons there is a short checklist that reads the server's own
 settings. When everything is right it says **"Everything WhatsApp needs is in
 place."** If it lists something instead, that line is the missing piece — for
-example *"Same number ID on the server and in Octo. Vercel has 999… but Octo has
-1433…"* means the two values drifted apart. Nothing has to be dug out of logs.
+example *"Webhook signature check. Add WHATSAPP_APP_SECRET…"* means Part 2 is
+missing that variable. Nothing has to be dug out of logs.
+
+Because every business keeps its own number ID, the server variable
+`WHATSAPP_PHONE_NUMBER_ID` is only a fallback. Messages leave from the ID saved
+here, so a second customer can use this same deployment with their own number.
 
 If **Check with Meta** says the server has no access token, Part 2 did not
 finish — check the variable name and that you redeployed after adding it.
@@ -147,6 +152,39 @@ finish — check the variable name and that you redeployed after adding it.
 If it says Meta didn't recognise the ID, you most likely pasted the phone
 number or the WhatsApp Business Account ID (`2179881482923576`). The phone
 number ID is the shorter one, `1433371373195279`.
+
+---
+
+## Part 3b — Get alerts on your own phone (optional, 2 minutes)
+
+The three switches under **Settings → Notifications** stay silent until Octo
+knows where to send them. The business number cannot message itself, so this is
+a separate, personal number.
+
+1. **Settings** → **Notifications** → **Your WhatsApp number**.
+2. Type your personal number with the country code, e.g. `+254 712 345 678`.
+3. Press **Save number**.
+
+**Checkpoint:** a green line says *"Saved. Alerts will come from your business
+line to this number."*
+
+If it says the database is missing a column, run this once in Supabase → **SQL
+Editor**, then press **Save number** again:
+
+```sql
+alter table public.businesses add column if not exists notify_phone text;
+```
+
+New installs get the column from `supabase/schema.sql` automatically. Until you
+run it, everything else keeps saving normally — only the alert number waits.
+
+What each switch sends:
+
+| Switch | When |
+| --- | --- |
+| **New booking** | The assistant took a booking: who, which service, when. |
+| **Customer needs you** | The assistant wasn't sure, so the chat is flagged. It includes the customer's words. |
+| **Daily summary** | One message each evening (19:00 Nairobi time) with today's bookings, customer messages and chats waiting for you. |
 
 ---
 
@@ -230,8 +268,25 @@ Then press **Connect WhatsApp** again.
   but the assistant stays silent.
 
 The `whatsapp_phone_id` column is `unique`, so one Meta number can only belong
-to one business. That is correct for one shop; before onboarding a second
-customer, each business needs its own phone number ID and its own webhook
-routing — the current code already does the routing per business, the gap is
-purely operational (one Meta app per customer, or one Meta app with each
-customer's number added to it).
+to one business. Incoming messages are routed by that ID, and outgoing messages
+now leave from the same ID, so two customers sharing a deployment never send
+from each other's number. What is still per-install is the access token: each
+customer's number is added to the same Meta app, so one system-user token can
+reach all of them. A customer with their own Meta app would need their own
+token — that is the only remaining multi-tenant gap.
+
+---
+
+## Check the whole thing in one command
+
+With the repository checked out and Node installed:
+
+```bash
+npm run smoke
+```
+
+It loads the app, reads the health endpoint, confirms the webhook rejects a
+wrong verify token and unsigned payloads, and checks that every endpoint which
+can send a message refuses a caller who is not signed in. It never sends a
+WhatsApp message. Use `npm run smoke -- http://localhost:3000` to test a local
+build instead of production.

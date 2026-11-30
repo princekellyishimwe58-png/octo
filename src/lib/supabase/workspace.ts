@@ -49,9 +49,13 @@ export async function loadSupabaseWorkspace(
     supabase.from("bookings").select("*").eq("business_id", business.id),
   ]);
 
+  const businessRow = business as Business & { notify_phone?: string | null };
+
   return {
     workspace: {
-      business: business as Business,
+      // Databases created before the owner-alert column existed simply have no
+      // value here; normalising keeps the form controlled.
+      business: { ...businessRow, notify_phone: businessRow.notify_phone ?? null },
       services: (services.data ?? []) as Service[],
       faqs: (faqs.data ?? []) as Faq[],
       conversations: (conversations.data ?? []) as Conversation[],
@@ -69,11 +73,15 @@ export async function saveSupabaseWorkspace(
   const { data: auth } = await supabase.auth.getUser();
   if (!auth.user) return { error: "Please sign in again." };
 
-  const businessRow = {
+  const businessRow: Record<string, unknown> = {
     ...workspace.business,
     owner_id: auth.user.id,
     onboarded_at: workspace.onboarded_at,
   };
+  // The alert number is written by /api/owner-alerts, which can explain the
+  // one-line migration. Leaving it out here means a database that has not run
+  // it yet still saves every other change.
+  delete businessRow.notify_phone;
 
   const { error: businessError } = await supabase
     .from("businesses")

@@ -37,6 +37,8 @@ const business: Business = {
   notify_new_booking: true,
   notify_escalation: true,
   notify_daily_summary: false,
+  // Demo does not send owner alerts anywhere.
+  notify_phone: null,
   hours: {
     mon: { open: "08:00", close: "19:00", closed: false },
     tue: { open: "08:00", close: "19:00", closed: false },

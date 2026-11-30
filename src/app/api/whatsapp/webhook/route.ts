@@ -3,7 +3,9 @@ import { NextResponse } from "next/server";
 import { answerLocally, askConfiguredModel, type AssistantContext } from "@/lib/assistant";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 import { parseInboundMessage, sendWhatsAppText } from "@/lib/whatsapp";
+import { lineForBusiness } from "@/lib/whatsapp-server";
 import type { Business, Faq, Service } from "@/lib/types";
+import { formatWhenInBusinessZone } from "@/lib/utils";
 
 /**
  * WhatsApp Cloud API webhook.
@@ -39,6 +41,26 @@ function signatureState(rawBody: string, header: string | null) {
   if (given.length !== expected.length) return "invalid" as const;
 
   return timingSafeEqual(Buffer.from(given), Buffer.from(expected)) ? "valid" as const : "invalid" as const;
+}
+
+/**
+ * Ping the owner on WhatsApp, if they asked for it and gave a number.
+ * Owner alerts go out on the business's own line, never the env fallback of
+ * another shop.
+ */
+async function alertOwner(business: Business, message: string) {
+  const to = business.notify_phone?.trim();
+  if (!to) return false;
+
+  const line = lineForBusiness(business);
+  if (!line) {
+    console.warn("Owner alert skipped: the business has no WhatsApp line configured.");
+    return false;
+  }
+
+  const result = await sendWhatsAppText(to, message, line);
+  if (!result.sent) console.warn("Owner alert failed:", result.message ?? "unknown reason");
+  return result.sent;
 }
 
 export async function GET(request: Request) {
@@ -216,7 +238,17 @@ export async function POST(request: Request) {
     })
     .eq("id", conversation.id);
 
-  await sendWhatsAppText(inbound.from, answer.body);
+  // The reply leaves from the business's own number, so a second customer's
+  // messages never appear to come from the first one.
+  await sendWhatsAppText(inbound.from, answer.body, lineForBusiness(business));
+
+  // The owner asked to hear about anything the assistant couldn't answer.
+  if (!answer.confident && business.notify_escalation) {
+    await alertOwner(
+      business,
+      `Octo: ${inbound.name} asked something I couldn't answer at ${business.name}. Open Conversations to reply.\n\n"${inbound.text.slice(0, 140)}"`,
+    );
+  }
 
   // 7) If the model understood a booking, verify it and save it.
   if (answer.booking) {
@@ -238,6 +270,13 @@ export async function POST(request: Request) {
         status: "pending",
         created_by: "ai",
       });
+
+      if (business.notify_new_booking) {
+        await alertOwner(
+          business,
+          `New booking at ${business.name}: ${inbound.name} — ${service.name} on ${formatWhenInBusinessZone(startsAt.toISOString())}. Open Bookings to confirm it.`,
+        );
+      }
     }
   }
 

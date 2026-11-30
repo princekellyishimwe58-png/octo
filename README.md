@@ -52,8 +52,12 @@ src/
       whatsapp/webhook/route.ts   Meta verification + inbound messages → AI reply
       whatsapp/send/route.ts      outbound messages (confirmations, reminders)
       whatsapp/test/route.ts      "Test it" button during onboarding
+      whatsapp/verify/route.ts    "Check with Meta" — read-only ID check
+      whatsapp/health/route.ts    which server variables exist, for the checklist
       assistant/reply/route.ts    one reply endpoint (LLM, then local fallback)
+      owner-alerts/route.ts       saves the owner's personal alert number
       cron/reminders/route.ts     daily reminder to tomorrow's customers
+      cron/daily-summary/route.ts one evening wrap-up per business
   components/                 app shell, cards, chart, dialogs, UI primitives
   lib/
     types.ts                  the 6 tables, 1:1 with supabase/schema.sql
@@ -62,7 +66,9 @@ src/
     assistant.ts              grounded reply engine + optional LLM call
     repo.ts / store.tsx       one data interface; local now, Supabase when configured
     analytics.ts              dashboard numbers
-    whatsapp.ts               Cloud API helpers
+    whatsapp.ts               Cloud API helpers (per-business lines)
+    whatsapp-server.ts        which line a business sends from
+    cron-auth.ts              Bearer check shared by both cron jobs
     supabase/                 browser + server clients
 supabase/schema.sql           tables + row-level security
 ```
@@ -105,7 +111,8 @@ the browser otherwise. Screens never know the difference.
    the grounded local engine answers instead, so a customer is never ignored.
 
 5. **Vercel** — push the repo, add the same variables, and deploy. `vercel.json`
-   already schedules the daily reminder job (protect it with `CRON_SECRET`).
+   schedules the reminder job and the evening summary; both refuse to run until
+   `CRON_SECRET` is set, because they message real customers.
 
 ---
 
@@ -141,8 +148,9 @@ device and the app says it could not save rather than losing them.
 
 - **Demo mode first.** With no keys, the app is a fully clickable prototype saved on
   the device. This keeps the first-run experience under 10 minutes, with no setup.
-- **One business per account.** Multi-user teams, multiple WhatsApp numbers, payments
-  and voice notes are out of scope for v1, as agreed.
+- **One business per account, one WhatsApp line per business.** Each business
+  sends from the phone number ID saved in Settings, so two customers never share
+  a number. Multi-user teams, payments and voice notes stay out of scope for v1.
 - **The AI answers only from the owner's own words.** Prices, hours and FAQs come from
   the database; anything unmatched escalates to the owner and flags the chat.
 - **Swahili/mixed language** switches greetings and the escalation line; the FAQ text
@@ -156,4 +164,5 @@ npm run dev        # local dev server
 npm run build      # production build
 npm run typecheck  # tsc --noEmit
 npm run lint       # eslint
+npm run smoke      # check a deployed URL (default: production); no login needed
 ```

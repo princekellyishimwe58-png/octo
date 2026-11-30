@@ -16,6 +16,7 @@ import { cn } from "@/lib/utils";
 interface ServerHealth {
   tokenConfigured: boolean;
   verifyTokenConfigured: boolean;
+  appSecretConfigured: boolean;
   phoneNumberId: string | null;
 }
 
@@ -81,7 +82,7 @@ export function WhatsAppHealth({
   }
 
   const saved = (savedPhoneId ?? "").trim();
-  const serverId = health.phoneNumberId ?? "";
+  const fallbackId = health.phoneNumberId ?? "";
 
   const checks: Check[] = [
     {
@@ -103,10 +104,10 @@ export function WhatsAppHealth({
       fix: "Paste the Meta phone number ID above, then press Connect WhatsApp.",
     },
     {
-      key: "match",
-      ok: !serverId || !saved || serverId === saved,
-      title: "Same number ID on the server and in Octo",
-      fix: `Vercel has ${serverId || "nothing"} but Octo has ${saved}. Make them match.`,
+      key: "signature",
+      ok: health.appSecretConfigured,
+      title: "Webhook signature check",
+      fix: "Add WHATSAPP_APP_SECRET in Vercel (Meta → App settings → Basic → App secret), then redeploy — otherwise anyone could send fake customer messages to your webhook.",
     },
     {
       key: "connected",
@@ -129,11 +130,19 @@ export function WhatsAppHealth({
 
   if (problems.length === 0) {
     return (
-      <p className="flex items-center gap-2 text-sm font-medium text-primary">
-        <CheckCircle2 className="size-4" />
-        Everything WhatsApp needs is in place
-        {lastMessageAt ? ` — last message ${formatWhen(lastMessageAt)}` : ""}.
-      </p>
+      <div className="flex flex-col gap-1">
+        <p className="flex items-center gap-2 text-sm font-medium text-primary">
+          <CheckCircle2 className="size-4" />
+          Everything WhatsApp needs is in place
+          {lastMessageAt ? ` — last message ${formatWhen(lastMessageAt)}` : ""}.
+        </p>
+        {fallbackId && fallbackId !== saved ? (
+          <p className="text-sm text-muted-foreground">
+            Sends leave from {saved}. The server fallback {fallbackId} is only used when no ID is
+            saved here.
+          </p>
+        ) : null}
+      </div>
     );
   }
 

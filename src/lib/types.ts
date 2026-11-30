@@ -41,6 +41,13 @@ export interface Business {
   notify_new_booking: boolean;
   notify_escalation: boolean;
   notify_daily_summary: boolean;
+  /**
+   * The owner's own WhatsApp number, where those pings go. Kept apart from
+   * `whatsapp_number`, because the business line cannot message itself.
+   * Saved through /api/owner-alerts so older databases without the column keep
+   * working until the one-line migration is run.
+   */
+  notify_phone: string | null;
   hours: Record<DayKey, { open: string; close: string; closed: boolean }>;
   created_at: string;
 }

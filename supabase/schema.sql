@@ -29,6 +29,9 @@ create table if not exists public.businesses (
   notify_new_booking boolean not null default true,
   notify_escalation boolean not null default true,
   notify_daily_summary boolean not null default false,
+  -- The owner's personal number for alerts. Separate from whatsapp_number:
+  -- a business line cannot message itself.
+  notify_phone text,
   hours jsonb not null default '{}'::jsonb,
   onboarded_at timestamptz,
   created_at timestamptz not null default now()

@@ -30,6 +30,30 @@ export function formatDayShort(iso: string) {
   });
 }
 
+/**
+ * Octo's businesses are in Kenya. Server-side formatting (cron jobs, owner
+ * alerts) must pin the zone, otherwise a 9am reminder is composed as 6am UTC.
+ */
+export const BUSINESS_TIME_ZONE = "Africa/Nairobi";
+
+/** "Tue 2 Dec, 14:30" in the business's own time zone. */
+export function formatWhenInBusinessZone(iso: string) {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  const day = date.toLocaleDateString("en-GB", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    timeZone: BUSINESS_TIME_ZONE,
+  });
+  const time = date.toLocaleTimeString("en-GB", {
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: BUSINESS_TIME_ZONE,
+  });
+  return `${day}, ${time}`;
+}
+
 export function formatDateLong(iso: string) {
   return new Date(iso).toLocaleDateString("en-GB", {
     weekday: "long",

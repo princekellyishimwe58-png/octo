@@ -11,6 +11,7 @@ import { PageHeader } from "@/components/page-header";
 import { SavedPill } from "@/components/saved-pill";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { WhatsAppHealth } from "@/components/whatsapp-health";
+import { OwnerAlerts } from "@/components/owner-alerts";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
@@ -340,6 +341,7 @@ export default function SettingsPage() {
 
         {/* ---------------- Notifications ---------------- */}
         <Section title="Notifications" description="How we reach you on WhatsApp. We keep it quiet by default.">
+          <OwnerAlerts />
           <div className="divide-y divide-border">
             <SwitchRow
               title="New booking"

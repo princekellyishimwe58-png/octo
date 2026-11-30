@@ -1,17 +1,51 @@
 /**
  * WhatsApp Business Cloud API helpers (server only).
  *
- * Keys live in environment variables and never reach the browser:
- *   WHATSAPP_ACCESS_TOKEN
- *   WHATSAPP_PHONE_NUMBER_ID
- *   WHATSAPP_VERIFY_TOKEN
+ * Secrets live in environment variables and never reach the browser:
+ *   WHATSAPP_ACCESS_TOKEN   — the system user token for your Meta app
+ *   WHATSAPP_PHONE_NUMBER_ID — the fallback line when a business has none saved
+ *   WHATSAPP_VERIFY_TOKEN   — the string Meta repeats during the handshake
+ *
+ * A "line" is one WhatsApp number the assistant can send from. Each business
+ * stores its own Meta phone number ID (Settings → WhatsApp), so two customers
+ * on the same Meta app send from their own numbers instead of yours. The env
+ * vars stay as the fallback for a single-shop install.
  */
 
-export const whatsappConfigured = Boolean(
-  process.env.WHATSAPP_ACCESS_TOKEN && process.env.WHATSAPP_PHONE_NUMBER_ID,
-);
-
 const GRAPH_VERSION = process.env.WHATSAPP_GRAPH_VERSION ?? "v21.0";
+
+export interface WhatsAppLine {
+  /** Meta's phone number ID — not the phone number itself. */
+  phoneNumberId: string;
+  accessToken: string;
+}
+
+/** The line described by the environment variables, if they are complete. */
+export function envWhatsAppLine(): WhatsAppLine | null {
+  const accessToken = process.env.WHATSAPP_ACCESS_TOKEN?.trim();
+  const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID?.trim();
+  if (!accessToken || !phoneNumberId) return null;
+  return { phoneNumberId, accessToken };
+}
+
+/** True when the server has any usable line at all (env fallback). */
+export function whatsappConfigured() {
+  return envWhatsAppLine() !== null;
+}
+
+/**
+ * A line for one business: its own number ID with the server's token.
+ * Two numbers under the same Meta app share the token, which is exactly how
+ * a small agency runs several shops from one app.
+ */
+export function businessLine(
+  phoneNumberId: string | null | undefined,
+  accessToken = process.env.WHATSAPP_ACCESS_TOKEN?.trim(),
+): WhatsAppLine | null {
+  const id = (phoneNumberId ?? "").trim();
+  if (!id || !accessToken) return null;
+  return { phoneNumberId: id, accessToken };
+}
 
 export interface SendResult {
   sent: boolean;
@@ -20,9 +54,54 @@ export interface SendResult {
   message?: string;
 }
 
+/**
+ * Turn Meta's numeric error into something an owner can act on.
+ * Numbers come from Meta's Cloud API error reference; the plain-language
+ * sentence matters more than the code.
+ */
+function explainSendError(status: number, raw: string): string {
+  let code = 0;
+  let detail = "";
+  try {
+    const parsed = JSON.parse(raw) as { error?: { code?: number; message?: string } };
+    code = parsed.error?.code ?? 0;
+    detail = parsed.error?.message ?? "";
+  } catch {
+    detail = raw.slice(0, 200);
+  }
+
+  // 131047: outside the 24-hour customer service window.
+  if (code === 131047 || /re-engagement|24 hour|24-hour/i.test(detail)) {
+    return "WhatsApp only allows a free-form reply within 24 hours of the customer's last message. Ask them to message you first, or use an approved template.";
+  }
+  if (code === 190 || /access token|session has expired|invalid oauth/i.test(detail)) {
+    return "The WhatsApp access token is invalid or expired. Generate a new Never-expiring token and update WHATSAPP_ACCESS_TOKEN in Vercel, then redeploy.";
+  }
+  if (code === 131030 || /not in allowed list|allowed list/i.test(detail)) {
+    return "That number isn't allowed to receive messages from this test number yet. Add it in Meta → WhatsApp → API Setup → To, and verify it.";
+  }
+  if (code === 131026 || /not a valid whatsapp|recipient.*whatsapp/i.test(detail)) {
+    return "That number isn't on WhatsApp, or it can't receive messages from this business number.";
+  }
+  if (code === 133010 || /not registered/i.test(detail)) {
+    return "The business number isn't registered for the Cloud API. Check the phone number ID in Meta → WhatsApp → API Setup.";
+  }
+  if (status === 401 || status === 403) {
+    return "Meta refused the request. The token is missing a permission — it needs whatsapp_business_messaging.";
+  }
+  if (code === 131056 || /pair rate limit|spam/i.test(detail)) {
+    return "Meta is rate-limiting this number. Wait a few minutes and try again.";
+  }
+  return "WhatsApp couldn't deliver that message. Please check the number.";
+}
+
 /** Send a plain text WhatsApp message. Never throws. */
-export async function sendWhatsAppText(to: string, body: string): Promise<SendResult> {
-  if (!whatsappConfigured) {
+export async function sendWhatsAppText(
+  to: string,
+  body: string,
+  line: WhatsAppLine | null = envWhatsAppLine(),
+): Promise<SendResult> {
+  if (!line) {
     return {
       sent: false,
       simulated: true,
@@ -37,11 +116,11 @@ export async function sendWhatsAppText(to: string, body: string): Promise<SendRe
 
   try {
     const response = await fetch(
-      `https://graph.facebook.com/${GRAPH_VERSION}/${process.env.WHATSAPP_PHONE_NUMBER_ID}/messages`,
+      `https://graph.facebook.com/${GRAPH_VERSION}/${line.phoneNumberId}/messages`,
       {
         method: "POST",
         headers: {
-          Authorization: `Bearer ${process.env.WHATSAPP_ACCESS_TOKEN}`,
+          Authorization: `Bearer ${line.accessToken}`,
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
@@ -58,10 +137,7 @@ export async function sendWhatsAppText(to: string, body: string): Promise<SendRe
     if (!response.ok) {
       const detail = await response.text().catch(() => "");
       console.error("WhatsApp send failed", response.status, detail.slice(0, 300));
-      return {
-        sent: false,
-        message: "WhatsApp couldn't deliver that message. Please check the number.",
-      };
+      return { sent: false, message: explainSendError(response.status, detail) };
     }
     return { sent: true };
   } catch (error) {
@@ -85,12 +161,15 @@ export interface VerifyResult {
  * WhatsApp Business Account ID) where the phone number ID belongs. Without
  * this check the webhook would simply never match a business.
  */
-export async function verifyPhoneNumberId(phoneNumberId: string): Promise<VerifyResult> {
+export async function verifyPhoneNumberId(
+  phoneNumberId: string,
+  line: WhatsAppLine | null = envWhatsAppLine(),
+): Promise<VerifyResult> {
   const id = phoneNumberId.replace(/\D/g, "");
   if (id.length < 6) {
     return { ok: false, message: "That doesn't look like a phone number ID. It is a long number with no spaces." };
   }
-  if (!process.env.WHATSAPP_ACCESS_TOKEN) {
+  if (!line) {
     return {
       ok: false,
       message:
@@ -102,7 +181,7 @@ export async function verifyPhoneNumberId(phoneNumberId: string): Promise<Verify
     const response = await fetch(
       `https://graph.facebook.com/${GRAPH_VERSION}/${id}?fields=display_phone_number,verified_name`,
       {
-        headers: { Authorization: `Bearer ${process.env.WHATSAPP_ACCESS_TOKEN}` },
+        headers: { Authorization: `Bearer ${line.accessToken}` },
         signal: AbortSignal.timeout(10_000),
       },
     );
