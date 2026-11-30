@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { answerLocally, askConfiguredModel, type AssistantContext } from "@/lib/assistant";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
@@ -14,6 +15,11 @@ import type { Business, Faq, Service } from "@/lib/types";
  * Requires: WHATSAPP_VERIFY_TOKEN, and on the server Supabase's
  * SUPABASE_SERVICE_ROLE_KEY so we can write without a logged-in user.
  */
+
+/** Ids are text columns in Postgres, so the server has to make them. */
+function newId(prefix: string) {
+  return `${prefix}_${randomUUID().replaceAll("-", "").slice(0, 16)}`;
+}
 
 export async function GET(request: Request) {
   const url = new URL(request.url);
@@ -41,15 +47,30 @@ export async function POST(request: Request) {
   }
 
   // 1) Which business owns this WhatsApp number?
-  const { data: businessRow } = await supabase
+  if (!inbound.phoneNumberId) {
+    console.warn(
+      "Webhook message had no metadata.phone_number_id, so it cannot be routed to a business.",
+    );
+    return NextResponse.json({ received: true, routed: false });
+  }
+
+  const { data: businessRow, error: lookupError } = await supabase
     .from("businesses")
     .select("*")
-    .eq("whatsapp_phone_id", inbound.phoneNumberId ?? "")
+    .eq("whatsapp_phone_id", inbound.phoneNumberId)
     .maybeSingle();
 
+  if (lookupError) {
+    console.error("Webhook lookup failed", lookupError.message);
+    return NextResponse.json({ received: true, routed: false });
+  }
+
   if (!businessRow) {
-    console.warn("No business connected to phone number id", inbound.phoneNumberId);
-    return NextResponse.json({ received: true });
+    console.warn(
+      `No business has whatsapp_phone_id = ${inbound.phoneNumberId}. ` +
+        "Open Octo → Settings → WhatsApp and paste the Meta phone number ID there.",
+    );
+    return NextResponse.json({ received: true, routed: false });
   }
   const business = businessRow as Business;
 
@@ -63,9 +84,10 @@ export async function POST(request: Request) {
 
   let conversation = existing;
   if (!conversation) {
-    const { data: created } = await supabase
+    const { data: created, error: createError } = await supabase
       .from("conversations")
       .insert({
+        id: newId("conv"),
         business_id: business.id,
         customer_name: inbound.name,
         customer_phone: inbound.from,
@@ -76,22 +98,38 @@ export async function POST(request: Request) {
       })
       .select("*")
       .single();
+    if (createError) console.error("Could not create conversation", createError.message);
     conversation = created;
   }
-  if (!conversation) return NextResponse.json({ received: true });
+  if (!conversation) return NextResponse.json({ received: true, routed: true });
 
   const now = new Date().toISOString();
 
   // 3) Save the customer's message.
-  await supabase.from("messages").insert({
+  const { error: saveError } = await supabase.from("messages").insert({
+    id: newId("msg"),
     business_id: business.id,
     conversation_id: conversation.id,
     author: "customer",
     body: inbound.text,
     created_at: now,
   });
+  if (saveError) console.error("Could not save incoming message", saveError.message);
 
-  // 4) If the owner has taken over, stay quiet and just count the message.
+  // 4) A disconnected line must never answer: keep the message so nothing is
+  // lost, flag it for the owner, and stay silent.
+  if (!business.whatsapp_connected) {
+    await supabase
+      .from("conversations")
+      .update({ unread: (conversation.unread ?? 0) + 1, last_message_at: now })
+      .eq("id", conversation.id);
+    console.warn(
+      `WhatsApp is disconnected for business ${business.id}; message stored without a reply.`,
+    );
+    return NextResponse.json({ received: true, routed: true, replied: false });
+  }
+
+  // 5) If the owner has taken over, stay quiet and just count the message.
   if (conversation.ai_paused) {
     await supabase
       .from("conversations")
@@ -100,7 +138,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ received: true, replied: false });
   }
 
-  // 5) Answer only from the owner's own information.
+  // 6) Answer only from the owner's own information.
   const [{ data: faqs }, { data: services }] = await Promise.all([
     supabase.from("faqs").select("*").eq("business_id", business.id).eq("enabled", true),
     supabase.from("services").select("*").eq("business_id", business.id),
@@ -118,13 +156,15 @@ export async function POST(request: Request) {
   const answer =
     (await askConfiguredModel(inbound.text, context)) ?? answerLocally(inbound.text, context);
 
-  await supabase.from("messages").insert({
+  const { error: replyError } = await supabase.from("messages").insert({
+    id: newId("msg"),
     business_id: business.id,
     conversation_id: conversation.id,
     author: "ai",
     body: answer.body,
     created_at: new Date().toISOString(),
   });
+  if (replyError) console.error("Could not save AI reply", replyError.message);
 
   await supabase
     .from("conversations")
@@ -136,7 +176,7 @@ export async function POST(request: Request) {
 
   await sendWhatsAppText(inbound.from, answer.body);
 
-  // 6) If the model understood a booking, verify it and save it.
+  // 7) If the model understood a booking, verify it and save it.
   if (answer.booking) {
     const service = (services ?? []).find(
       (s: Service) => s.name.toLowerCase() === answer.booking!.service.toLowerCase(),
@@ -144,6 +184,7 @@ export async function POST(request: Request) {
     const startsAt = new Date(answer.booking.starts_at);
     if (service && startsAt.getTime() > Date.now()) {
       await supabase.from("bookings").insert({
+        id: newId("bk"),
         business_id: business.id,
         conversation_id: conversation.id,
         customer_name: inbound.name,
@@ -158,5 +199,10 @@ export async function POST(request: Request) {
     }
   }
 
-  return NextResponse.json({ received: true, replied: true, confident: answer.confident });
+  return NextResponse.json({
+    received: true,
+    routed: true,
+    replied: true,
+    confident: answer.confident,
+  });
 }

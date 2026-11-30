@@ -28,6 +28,8 @@ const business: Business = {
   type: "salon",
   location: "Kilimani, Nairobi",
   whatsapp_number: "+254 712 345 678",
+  // Demo value: the sample salon is not really wired to Meta.
+  whatsapp_phone_id: null,
   whatsapp_connected: true,
   tone: "friendly",
   language: "mixed",
@@ -383,6 +385,7 @@ export function createEmptyWorkspace(): Workspace {
       name: "",
       location: "",
       whatsapp_number: null,
+      whatsapp_phone_id: null,
       whatsapp_connected: false,
       plan: "starter",
       created_at: new Date().toISOString(),

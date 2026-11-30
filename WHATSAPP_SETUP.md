@@ -1,0 +1,213 @@
+# WhatsApp go-live checklist
+
+Everything in **Meta already exists** — the app, the business portfolio, the
+WhatsApp number and the system user. What is left is: put three secrets into
+Vercel, then connect the number inside Octo, then point Meta's webhook at the
+app.
+
+Work through the parts in order. Each part ends with a checkpoint — something
+you should actually see. If you don't see it, stop there and read the
+troubleshooting table at the bottom instead of carrying on.
+
+Roughly 20 minutes, most of it waiting for Vercel to redeploy.
+
+---
+
+## What already exists (no action needed)
+
+| Thing | Value |
+| --- | --- |
+| Meta app | **Octo Assistant** — app ID `1020791123715000` |
+| Business portfolio | **Octo** — `1333252978890329` (Facebook Page claimed into it) |
+| WhatsApp Business Account | `2179881482923576` |
+| WhatsApp test number | **+1 555 181 8705** |
+| Phone number ID | `1433371373195279` |
+| System user | `octo-server-1` (`61596949982994`) — *Messages* access on the WhatsApp account, *Manage app* on the app |
+
+The phone number ID was checked against Meta with a live token and returned
+`display_phone_number: +1 555 181-8705`. So the ID in this file is correct — if
+Meta ever rejects it, the problem is the token, not the ID.
+
+---
+
+## Part 1 — Get the access token (do this first)
+
+The token is the only real secret here. It must never be typed into the app,
+committed to a file, or pasted into a chat. It only goes into Vercel.
+
+### 1a. Open the system user
+
+<https://business.facebook.com/latest/settings/system_users?business_id=1333252978890329>
+
+You should see a list containing **octo-server-1**.
+
+### 1b. Generate a permanent token
+
+1. Click **octo-server-1**.
+2. Click **Generate token**.
+3. App: **Octo Assistant** → **Next**.
+4. Expiry: **Never** → **Next**.
+5. Tick both `whatsapp_business_messaging` and `whatsapp_business_management`.
+6. Click **Generate token**.
+7. Click **Copy**. It is shown only once — if you lose it, generate a new one.
+
+**Checkpoint:** you have a long string starting with `EAA` on your clipboard.
+Keep it there for the next step.
+
+### 1c. If the Generate token button does nothing
+
+This happens in some browsers. Use the Graph API Explorer instead and accept
+that the token dies in about two hours, or open the business settings page in a
+normal (non-automated) browser window and try again:
+
+<https://developers.facebook.com/tools/explorer/>
+
+App **Octo Assistant** → permissions `whatsapp_business_messaging`,
+`whatsapp_business_management` → **Generate Access Token** → **Copy Token**.
+
+---
+
+## Part 2 — Put three variables into Vercel
+
+1. Open <https://vercel.com/dashboard> and click the **octo** project.
+2. **Settings** → **Environment Variables**.
+3. Add these three, one at a time. For each one, tick **Production**,
+   **Preview** and **Development** so all three environments match.
+
+| Name | Value |
+| --- | --- |
+| `WHATSAPP_PHONE_NUMBER_ID` | `1433371373195279` |
+| `WHATSAPP_VERIFY_TOKEN` | any long random string **you invent**. Keep a copy — you type the same string into Meta in Part 5. |
+| `WHATSAPP_ACCESS_TOKEN` | the `EAA…` token from Part 1 |
+
+To make a good verify token, run this in a terminal and copy the output:
+
+```
+openssl rand -hex 24
+```
+
+Or just mash the keyboard for 40 characters. There is no rule beyond "long and
+not guessable".
+
+4. Go to **Deployments**, open the newest deployment, **⋯** → **Redeploy**.
+
+**Checkpoint:** the newest deployment says **Ready**. Environment variables only
+reach the app after a redeploy — this is the most common reason a later step
+fails.
+
+---
+
+## Part 3 — Connect the number inside Octo
+
+This is the part that used to need a manual SQL edit. It no longer does: the
+webhook looks up a business by the Meta phone number ID, and until that ID is
+saved the webhook has no idea which business a message belongs to.
+
+1. Open the app: <https://octo-black.vercel.app> and sign in.
+2. Go to **Settings** (bottom bar, or the gear icon).
+3. In **Business profile**, find the **WhatsApp** box.
+4. In **Number customers message**, put the number you want people to see, e.g.
+   `+1 555 181 8705`. This is cosmetic — it is not used for routing.
+5. In **Meta phone number ID**, paste `1433371373195279`. Use the ID, *not* the
+   phone number.
+6. Press **Check with Meta**.
+7. If it passes, press **Connect WhatsApp**.
+
+**Checkpoint:** the box says **WhatsApp is connected** with a green **Live**
+badge, and **Check with Meta** replies something like *"Meta confirms this ID
+belongs to +1 555 181-8705."*
+
+If **Check with Meta** says the server has no access token, Part 2 did not
+finish — check the variable name and that you redeployed after adding it.
+
+If it says Meta didn't recognise the ID, you most likely pasted the phone
+number or the WhatsApp Business Account ID (`2179881482923576`). The phone
+number ID is the shorter one, `1433371373195279`.
+
+---
+
+## Part 4 — Allow your own phone to receive test messages
+
+Meta only lets a test number message phone numbers that have been verified
+(up to five).
+
+1. Open <https://business.facebook.com/wa/manage/phone-numbers/?business_id=1333252978890329>
+2. Find **+1 555 181 8705** → **Manage**.
+3. Add **your own WhatsApp number** in the **To** field / **Add phone number**.
+4. Meta sends you a code on WhatsApp — type it back into the page.
+
+**Checkpoint:** your number is listed as a recipient for the test number.
+
+---
+
+## Part 5 — Point Meta's webhook at the app
+
+1. Open <https://developers.facebook.com/apps/1020791123715000/whatsapp-business/wa-dev-console/>
+2. **Configuration** → **Webhook** → **Edit**.
+3. **Callback URL:** `https://octo-black.vercel.app/api/whatsapp/webhook`
+4. **Verify token:** the exact string you invented for `WHATSAPP_VERIFY_TOKEN`.
+   Character for character — a trailing space counts.
+5. Click **Verify and save**.
+6. In the field list, click **Subscribe** on **messages**.
+
+**Checkpoint:** Meta accepted the URL (no red error), and `messages` shows as
+subscribed.
+
+If verification fails: the two strings differ, or the app was not redeployed
+after adding `WHATSAPP_VERIFY_TOKEN`.
+
+---
+
+## Part 6 — Send a real message
+
+1. From your verified phone, message **+1 555 181 8705**: *"Hi, how much is a
+   haircut?"*
+2. Wait a few seconds.
+
+**Checkpoint:** a reply arrives on WhatsApp, and the chat appears in Octo under
+**Conversations**.
+
+If the reply never arrives, open **Vercel → your project → Logs** and search for
+the lines the webhook prints. They are deliberately explicit:
+
+| Log line | What it means | Fix |
+| --- | --- | --- |
+| `No business has whatsapp_phone_id = …` | The message arrived but no business claims that number ID. | Settings → WhatsApp → paste the ID → **Connect WhatsApp**. |
+| `WhatsApp is disconnected for business …` | The message was saved, but the line is switched off, so nothing replied. | Press **Connect WhatsApp**. |
+| `Webhook message had no metadata.phone_number_id` | Meta sent a payload without a number ID, so routing is impossible. | Usually a test payload from Meta's own console — send a real message. |
+| `No business …` never appears at all | The webhook is not being called. | Re-check Part 5's callback URL and the `messages` subscription. |
+| `WhatsApp send failed 401` | The token is expired or lacks permission. | Generate a permanent token (Part 1b) and update `WHATSAPP_ACCESS_TOKEN`. |
+
+---
+
+One more case that isn't a webhook log: if **Settings** shows a red bar saying
+`column "whatsapp_phone_id" does not exist`, your database was created before
+that column existed. Run this once in Supabase → SQL Editor:
+
+```sql
+alter table public.businesses
+  add column if not exists whatsapp_phone_id text unique;
+```
+
+Then press **Connect WhatsApp** again.
+
+---
+
+## How the pieces fit (so you can debug it later)
+
+- **Meta phone number ID** (`1433371373195279`) → identifies *your WhatsApp
+  line*. The webhook receives it in every message, looks it up in
+  `businesses.whatsapp_phone_id`, and that is how it knows whose assistant
+  should answer. This is why Part 3 matters more than the phone number.
+- **WhatsApp number** (`whatsapp_number`) → just text shown to you. Nothing
+  routes on it.
+- **`whatsapp_connected`** → the on/off switch behind the **Disconnect**
+  button. When it is off, incoming messages are still saved so nothing is lost,
+  but the assistant stays silent.
+
+The `whatsapp_phone_id` column is `unique`, so one Meta number can only belong
+to one business. That is correct for one shop; before onboarding a second
+customer, each business needs its own phone number ID and its own webhook
+routing — the current code already does the routing per business, the gap is
+purely operational (one Meta app per customer, or one Meta app with each
+customer's number added to it).

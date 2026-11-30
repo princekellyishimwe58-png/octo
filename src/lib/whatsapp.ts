@@ -70,6 +70,73 @@ export async function sendWhatsAppText(to: string, body: string): Promise<SendRe
   }
 }
 
+export interface VerifyResult {
+  ok: boolean;
+  displayPhoneNumber?: string;
+  verifiedName?: string;
+  /** Human-readable sentence shown next to the input in Settings. */
+  message: string;
+}
+
+/**
+ * Ask Meta whether a phone number ID exists and belongs to this app's account.
+ *
+ * Catches the most common setup mistake: pasting the phone number (or the
+ * WhatsApp Business Account ID) where the phone number ID belongs. Without
+ * this check the webhook would simply never match a business.
+ */
+export async function verifyPhoneNumberId(phoneNumberId: string): Promise<VerifyResult> {
+  const id = phoneNumberId.replace(/\D/g, "");
+  if (id.length < 6) {
+    return { ok: false, message: "That doesn't look like a phone number ID. It is a long number with no spaces." };
+  }
+  if (!process.env.WHATSAPP_ACCESS_TOKEN) {
+    return {
+      ok: false,
+      message:
+        "The server has no WhatsApp access token yet, so it can't check. Add WHATSAPP_ACCESS_TOKEN in Vercel, redeploy, then try again.",
+    };
+  }
+
+  try {
+    const response = await fetch(
+      `https://graph.facebook.com/${GRAPH_VERSION}/${id}?fields=display_phone_number,verified_name`,
+      {
+        headers: { Authorization: `Bearer ${process.env.WHATSAPP_ACCESS_TOKEN}` },
+        signal: AbortSignal.timeout(10_000),
+      },
+    );
+
+    const data = (await response.json().catch(() => ({}))) as {
+      display_phone_number?: string;
+      verified_name?: string;
+      error?: { message?: string };
+    };
+
+    if (!response.ok) {
+      console.error("WhatsApp verify failed", response.status, data.error?.message ?? "");
+      return {
+        ok: false,
+        message:
+          response.status === 401
+            ? "Meta rejected the access token. Generate a new one and update WHATSAPP_ACCESS_TOKEN in Vercel."
+            : `Meta didn't recognise that ID. Double-check it in Meta → WhatsApp → API Setup. (${data.error?.message ?? "no detail"})`,
+      };
+    }
+
+    const number = data.display_phone_number ?? "this number";
+    return {
+      ok: true,
+      displayPhoneNumber: data.display_phone_number,
+      verifiedName: data.verified_name,
+      message: `Meta confirms this ID belongs to ${number}${data.verified_name ? ` (${data.verified_name})` : ""}.`,
+    };
+  } catch (error) {
+    console.error("WhatsApp verify error", error);
+    return { ok: false, message: "Couldn't reach Meta. Check the connection and try again." };
+  }
+}
+
 /** Read a text message out of an inbound webhook payload. */
 export function parseInboundMessage(payload: unknown): {
   from: string;

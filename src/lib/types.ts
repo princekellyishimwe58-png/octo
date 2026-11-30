@@ -28,6 +28,11 @@ export interface Business {
   location: string;
   /** Shown to customers on WhatsApp, e.g. +254 712 345 678 */
   whatsapp_number: string | null;
+  /**
+   * Meta's phone number ID (not the phone number). The webhook uses it to work
+   * out which business an incoming message belongs to. Saved from Settings.
+   */
+  whatsapp_phone_id: string | null;
   whatsapp_connected: boolean;
   tone: Tone;
   language: Language;

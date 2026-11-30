@@ -91,6 +91,10 @@ the browser otherwise. Screens never know the difference.
 3. **WhatsApp** — in Meta's app dashboard, add the webhook
    `https://your-domain/api/whatsapp/webhook` with your `WHATSAPP_VERIFY_TOKEN`,
    subscribe to `messages`, and put the phone number id + access token in `.env.local`.
+   Then open the app → **Settings → WhatsApp** and paste the same phone number id
+   there: that is what tells the webhook which business an incoming message
+   belongs to. `Check with Meta` confirms the id before you connect.
+   Step-by-step: [WHATSAPP_SETUP.md](WHATSAPP_SETUP.md).
 
 4. **LLM** — either set `N8N_WEBHOOK_URL` / `LLM_API_URL` (a proxy that accepts
    `{ system, message, history, provider, model }` and returns `{ reply, confident, booking? }`),

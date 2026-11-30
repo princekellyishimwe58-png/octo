@@ -3,7 +3,7 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { Check, LogOut, MessageCircle, RefreshCw, ShieldCheck, Smartphone } from "lucide-react";
+import { Check, LogOut, Loader2, MessageCircle, RefreshCw, ShieldCheck, Smartphone } from "lucide-react";
 import { useOcto } from "@/lib/store";
 import type { DayKey, Plan } from "@/lib/types";
 import { BUSINESS_TYPES } from "@/lib/templates";
@@ -59,6 +59,48 @@ export default function SettingsPage() {
   const business = workspace.business;
   const [confirmDisconnect, setConfirmDisconnect] = React.useState(false);
   const [confirmReset, setConfirmReset] = React.useState(false);
+  const [checking, setChecking] = React.useState(false);
+  const [checkResult, setCheckResult] = React.useState<{ ok: boolean; message: string } | null>(
+    null,
+  );
+
+  const phoneId = (business.whatsapp_phone_id ?? "").trim();
+
+  /** Ask Meta whether the ID really exists, without saving anything. */
+  async function checkWithMeta() {
+    if (!phoneId) return;
+    setChecking(true);
+    setCheckResult(null);
+    try {
+      const response = await fetch("/api/whatsapp/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phoneNumberId: phoneId }),
+      });
+      const data = (await response.json()) as { ok?: boolean; message?: string };
+      setCheckResult({
+        ok: Boolean(data.ok),
+        message: data.message ?? "The server didn't answer. Try again.",
+      });
+    } catch {
+      setCheckResult({ ok: false, message: "Couldn't reach the server. Check your connection." });
+    } finally {
+      setChecking(false);
+    }
+  }
+
+  /** Connecting needs the Meta ID — the phone number alone can't receive messages. */
+  function connectWhatsApp() {
+    if (!/^\d{6,}$/.test(phoneId)) {
+      toast.error("Add the Meta phone number ID first", {
+        description:
+          "It's the long number under your test number in Meta → WhatsApp → API Setup, not the phone number itself.",
+      });
+      return;
+    }
+    updateBusiness({ whatsapp_phone_id: phoneId, whatsapp_connected: true });
+    toast.success("WhatsApp connected");
+  }
 
   return (
     <>
@@ -112,29 +154,96 @@ export default function SettingsPage() {
           </div>
 
           {/* WhatsApp connection */}
-          <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-background p-4">
-            <div className="flex items-start gap-3">
-              <span className="mt-0.5 grid size-9 place-items-center rounded-full bg-[#25D366]/15 text-[#1c9e4d]">
-                <MessageCircle className="size-5" />
-              </span>
-              <div>
-                <p className="text-[15px] font-semibold">
-                  {business.whatsapp_connected ? "WhatsApp is connected" : "WhatsApp not connected"}
-                </p>
-                <p className="text-sm text-muted-foreground">
-                  {business.whatsapp_number ?? "No number yet"}
-                </p>
+          <div className="mt-5 flex flex-col gap-4 rounded-md border border-border bg-background p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <span className="mt-0.5 grid size-9 place-items-center rounded-full bg-[#25D366]/15 text-[#1c9e4d]">
+                  <MessageCircle className="size-5" />
+                </span>
+                <div>
+                  <p className="text-[15px] font-semibold">
+                    {business.whatsapp_connected ? "WhatsApp is connected" : "WhatsApp not connected"}
+                  </p>
+                  <p className="text-sm text-muted-foreground">
+                    {business.whatsapp_number ?? "No number yet"}
+                  </p>
+                </div>
               </div>
+              <Badge tone={business.whatsapp_connected ? "brand" : "neutral"}>
+                {business.whatsapp_connected ? "Live" : "Off"}
+              </Badge>
             </div>
-            {business.whatsapp_connected ? (
-              <Button variant="secondary" size="sm" onClick={() => setConfirmDisconnect(true)}>
-                Disconnect
+
+            {business.whatsapp_connected && !phoneId ? (
+              <p className="rounded-md bg-accent-soft px-3 py-2 text-sm font-medium text-accent">
+                No phone number ID saved yet, so incoming messages can&apos;t find this business.
+                Paste it below.
+              </p>
+            ) : null}
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field
+                label="Number customers message"
+                htmlFor="whatsapp-number"
+                hint="The number you show on your WhatsApp Business profile."
+              >
+                <Input
+                  id="whatsapp-number"
+                  value={business.whatsapp_number ?? ""}
+                  onChange={(event) => updateBusiness({ whatsapp_number: event.target.value })}
+                  placeholder="+254 712 345 678"
+                />
+              </Field>
+              <Field
+                label="Meta phone number ID"
+                htmlFor="whatsapp-phone-id"
+                hint="Meta → WhatsApp → API Setup. A long number under your test number — not the phone number itself."
+              >
+                <Input
+                  id="whatsapp-phone-id"
+                  inputMode="numeric"
+                  value={business.whatsapp_phone_id ?? ""}
+                  onChange={(event) => {
+                    setCheckResult(null);
+                    updateBusiness({ whatsapp_phone_id: event.target.value });
+                  }}
+                  placeholder="1433371373195279"
+                />
+              </Field>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={checkWithMeta}
+                disabled={checking || !phoneId}
+              >
+                {checking ? <Loader2 className="animate-spin" /> : <ShieldCheck />}
+                {checking ? "Checking…" : "Check with Meta"}
               </Button>
-            ) : (
-              <Button size="sm" onClick={() => updateBusiness({ whatsapp_connected: true })}>
-                Connect WhatsApp
-              </Button>
-            )}
+              {business.whatsapp_connected ? (
+                <Button variant="secondary" size="sm" onClick={() => setConfirmDisconnect(true)}>
+                  Disconnect
+                </Button>
+              ) : (
+                <Button size="sm" onClick={connectWhatsApp}>
+                  Connect WhatsApp
+                </Button>
+              )}
+            </div>
+
+            {checkResult ? (
+              <p
+                role="status"
+                className={cn(
+                  "text-sm font-medium",
+                  checkResult.ok ? "text-primary" : "text-accent",
+                )}
+              >
+                {checkResult.message}
+              </p>
+            ) : null}
           </div>
         </Section>
 
