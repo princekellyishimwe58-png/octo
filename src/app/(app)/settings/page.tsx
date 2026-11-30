@@ -10,6 +10,7 @@ import { BUSINESS_TYPES } from "@/lib/templates";
 import { PageHeader } from "@/components/page-header";
 import { SavedPill } from "@/components/saved-pill";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { WhatsAppHealth } from "@/components/whatsapp-health";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
@@ -244,6 +245,13 @@ export default function SettingsPage() {
                 {checkResult.message}
               </p>
             ) : null}
+
+            <div className="border-t border-border pt-4">
+              <WhatsAppHealth
+                savedPhoneId={business.whatsapp_phone_id}
+                connected={business.whatsapp_connected}
+              />
+            </div>
           </div>
         </Section>
 

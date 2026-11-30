@@ -117,6 +117,12 @@ saved the webhook has no idea which business a message belongs to.
 badge, and **Check with Meta** replies something like *"Meta confirms this ID
 belongs to +1 555 181-8705."*
 
+Underneath the buttons there is a short checklist that reads the server's own
+settings. When everything is right it says **"Everything WhatsApp needs is in
+place."** If it lists something instead, that line is the missing piece — for
+example *"Same number ID on the server and in Octo. Vercel has 999… but Octo has
+1433…"* means the two values drifted apart. Nothing has to be dug out of logs.
+
 If **Check with Meta** says the server has no access token, Part 2 did not
 finish — check the variable name and that you redeployed after adding it.
 
