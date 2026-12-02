@@ -154,7 +154,9 @@ export function OctoProvider({ children }: { children: React.ReactNode }) {
     completeOnboarding: ({ business, services, faqs }) =>
       commit((ws) => ({
         ...ws,
-        business: { ...business, whatsapp_connected: true },
+        // Respect what onboarding worked out: a typo'd or unchecked Meta ID must
+        // not switch the line on, or messages disappear with the badge green.
+        business,
         services,
         faqs,
         onboarded_at: new Date().toISOString(),

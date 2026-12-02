@@ -59,6 +59,10 @@ interface Draft {
   services: Service[];
   faqs: Faq[];
   whatsapp: string;
+  /** Meta's phone number ID, checked with Meta before it is saved. */
+  phoneId: string;
+  /** True only when Meta confirmed the ID — a typo must not switch the line on. */
+  phoneVerified: boolean;
   tested: boolean;
 }
 
@@ -73,6 +77,8 @@ const initialDraft: Draft = {
   services: [],
   faqs: [],
   whatsapp: "",
+  phoneId: "",
+  phoneVerified: false,
   tested: false,
 };
 
@@ -184,6 +190,9 @@ function OnboardingWizard() {
       if (draft.whatsapp.replace(/\D/g, "").length < 9) {
         return "Enter the WhatsApp number customers use to reach you.";
       }
+      if (draft.phoneId.trim() && !/^\d{6,}$/.test(draft.phoneId.trim())) {
+        return "The phone number ID is the long number Meta shows — no spaces or letters. Clear it if you'd rather connect later.";
+      }
     }
     return null;
   }
@@ -211,6 +220,12 @@ function OnboardingWizard() {
       type: draft.type ?? "other",
       location: draft.location.trim(),
       whatsapp_number: draft.whatsapp.trim() || null,
+      // Saving the ID here is what makes the new line receive messages: the
+      // webhook routes each incoming chat by this exact number.
+      whatsapp_phone_id: draft.phoneId.trim() || null,
+      // Only a line Meta confirmed is switched on; an unchecked ID is saved so
+      // the owner can finish it later, but it does not pretend to be live.
+      whatsapp_connected: Boolean(draft.phoneId.trim()) && draft.phoneVerified,
       hours,
     };
     completeOnboarding({
@@ -728,6 +743,49 @@ function StepWhatsApp({
 }) {
   const [testing, setTesting] = React.useState(false);
   const [result, setResult] = React.useState<{ ok: boolean; text: string } | null>(null);
+  const [verifying, setVerifying] = React.useState(false);
+  const [verified, setVerified] = React.useState<{ ok: boolean; text: string } | null>(null);
+
+  const phoneId = draft.phoneId.trim();
+
+  /**
+   * Ask Meta whether this phone number ID exists on the account our token can
+   * reach. Nobody has to send us codes any more: a wrong ID is caught here,
+   * before it becomes a webhook that silently matches nothing.
+   */
+  async function verifyId() {
+    if (!/^\d{6,}$/.test(phoneId)) {
+      setVerified({
+        ok: false,
+        text: "That doesn't look like a phone number ID. It's the long number Meta shows under your number — digits only.",
+      });
+      return;
+    }
+    setVerifying(true);
+    setVerified(null);
+    try {
+      const response = await fetch("/api/whatsapp/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phoneNumberId: phoneId }),
+      });
+      const data = (await response.json()) as {
+        ok?: boolean;
+        message?: string;
+        displayPhoneNumber?: string;
+      };
+      setVerified({ ok: Boolean(data.ok), text: data.message ?? "The server didn't answer. Try again." });
+      setDraft((prev) => ({ ...prev, phoneVerified: Boolean(data.ok) }));
+      // Meta just told us the real number, so fill it in if the owner skipped it.
+      if (data.ok && data.displayPhoneNumber && !draft.whatsapp.trim()) {
+        setDraft((prev) => ({ ...prev, whatsapp: data.displayPhoneNumber ?? "" }));
+      }
+    } catch {
+      setVerified({ ok: false, text: "Couldn't reach the server. Check your connection and try again." });
+    } finally {
+      setVerifying(false);
+    }
+  }
 
   const supportLink = `https://wa.me/${process.env.NEXT_PUBLIC_SUPPORT_WHATSAPP ?? "254700000000"}?text=${encodeURIComponent(
     "Hi Octo, I'm setting up my assistant and need help connecting WhatsApp",
@@ -740,7 +798,12 @@ function StepWhatsApp({
       const response = await fetch("/api/whatsapp/test", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ to: draft.whatsapp, businessName: draft.name || "your business" }),
+        body: JSON.stringify({
+          to: draft.whatsapp,
+          businessName: draft.name || "your business",
+          // Send the test from the owner's own line once they've connected it.
+          phoneNumberId: phoneId || undefined,
+        }),
       });
       const data = (await response.json()) as { sent?: boolean; simulated?: boolean; message?: string };
       if (data.sent) {
@@ -771,21 +834,83 @@ function StepWhatsApp({
       </div>
 
       <div className="flex flex-col gap-3">
-        <GuideStep number={1} title="Open WhatsApp Business on your phone">
-          Tap <strong>Settings</strong>, then <strong>Business tools</strong>, then{" "}
-          <strong>API setup</strong>.
-          <ScreenshotPlaceholder label="WhatsApp Business → Settings → Business tools" />
+        <GuideStep number={1} title="Open your number in Meta">
+          Meta has to know this number belongs to you. Open the <strong>Phone numbers</strong>{" "}
+          page, add your business number there and approve the code Meta sends by SMS or call.
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Button variant="secondary" size="sm" asChild>
+              <a
+                href="https://business.facebook.com/wa/manage/phone-numbers/"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <ArrowRight /> Meta phone numbers
+              </a>
+            </Button>
+            <Button variant="ghost" size="sm" asChild>
+              <a
+                href="https://developers.facebook.com/apps/"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <ImageIcon /> Where do I find the ID?
+              </a>
+            </Button>
+          </div>
         </GuideStep>
-        <GuideStep number={2} title="Copy the two long codes you see">
-          One is called <strong>Phone number ID</strong>, the other is an{" "}
-          <strong>access token</strong>. Send both to our team and we&apos;ll connect
-          them for you — usually within an hour.
-          <ScreenshotPlaceholder label="Phone number ID and access token screen" />
-          <Button variant="secondary" size="sm" className="mt-3" asChild>
-            <a href={supportLink} target="_blank" rel="noopener noreferrer">
-              <MessageCircle /> Send our team the codes
-            </a>
-          </Button>
+        <GuideStep number={2} title="Paste the Phone number ID here and let us check it">
+          Back on Meta&apos;s <strong>API setup</strong> screen, under your number, there is a long
+          number called <strong>Phone number ID</strong>. Copy it — it is not the phone number
+          itself.
+          <Field label="Meta phone number ID" htmlFor="wa-phone-id" className="mt-3">
+            <Input
+              id="wa-phone-id"
+              inputMode="numeric"
+              value={draft.phoneId}
+              onChange={(event) => {
+                setVerified(null);
+                setDraft((prev) => ({
+                  ...prev,
+                  phoneId: event.target.value,
+                  phoneVerified: false,
+                }));
+              }}
+              placeholder="1433371373195279"
+              autoComplete="off"
+            />
+          </Field>
+          <div className="mt-2.5 flex flex-wrap items-center gap-2">
+            <Button variant="soft" size="sm" onClick={verifyId} disabled={verifying || !phoneId}>
+              {verifying ? <Loader2 className="animate-spin" /> : <CheckCircle2 />}
+              {verifying ? "Asking Meta…" : "Check this ID"}
+            </Button>
+            <span className="text-[13px] text-muted-foreground">
+              Nothing is saved until you finish setup.
+            </span>
+          </div>
+          {verified ? (
+            <p
+              role="status"
+              className={cn(
+                "mt-3 rounded-md px-3 py-2.5 text-sm font-medium",
+                verified.ok ? "bg-primary-soft text-primary" : "bg-accent-soft text-accent",
+              )}
+            >
+              {verified.text}
+            </p>
+          ) : null}
+          <p className="mt-3 text-[13px] text-muted-foreground">
+            Stuck on a Meta screen?{" "}
+            <a
+              href={supportLink}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 font-medium text-primary underline underline-offset-2"
+            >
+              <MessageCircle className="size-3" /> send us a screenshot
+            </a>{" "}
+            and we&apos;ll do it with you.
+          </p>
         </GuideStep>
         <GuideStep number={3} title="Tell us the number customers already use">
           <Field label="Business WhatsApp number" htmlFor="wa-number" className="mt-3">
@@ -848,16 +973,6 @@ function GuideStep({
         </div>
       </div>
     </Card>
-  );
-}
-
-/** A dashed frame standing in for a real screenshot. */
-function ScreenshotPlaceholder({ label }: { label: string }) {
-  return (
-    <div className="mt-3 flex aspect-[16/9] flex-col items-center justify-center gap-1.5 rounded-md border-2 border-dashed border-border bg-muted/50 px-3 text-center">
-      <ImageIcon className="size-5 text-muted-foreground" />
-      <span className="text-xs font-medium text-muted-foreground">{label}</span>
-    </div>
   );
 }
 

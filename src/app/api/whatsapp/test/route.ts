@@ -8,8 +8,20 @@ import { getSupabaseUser, supabaseAuthEnabled } from "@/lib/supabase/server";
  * POST /api/whatsapp/test
  * Used by the "Test it" button at the end of onboarding.
  * Signed-in owners only — see the note in /api/whatsapp/send.
+ *
+ * Body: { to, businessName?, phoneNumberId? }
+ * `phoneNumberId` is the ID the owner just checked with Meta during onboarding.
+ * It is only honoured while their business has no line saved yet: afterwards the
+ * saved line always wins, so one owner can never send from another shop's number.
  */
 export async function POST(request: Request) {
+  let body: { to?: string; businessName?: string; phoneNumberId?: string };
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ error: "Invalid request." }, { status: 400 });
+  }
+
   let line: WhatsAppLine | null | undefined;
 
   if (supabaseAuthEnabled()) {
@@ -20,13 +32,11 @@ export async function POST(request: Request) {
     // Prefer the line saved in Settings; fall back to the env line.
     const business = await businessForOwner(user.id);
     line = businessLine(business?.whatsapp_phone_id) ?? undefined;
-  }
 
-  let body: { to?: string; businessName?: string };
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: "Invalid request." }, { status: 400 });
+    // Onboarding runs before the business row exists, so accept the ID the owner
+    // just verified with Meta — but never override a line that is already saved.
+    const requested = (body.phoneNumberId ?? "").toString().replace(/\D/g, "").slice(0, 40);
+    if (!line && requested) line = businessLine(requested) ?? undefined;
   }
 
   const to = (body.to ?? "").toString().slice(0, 30);
