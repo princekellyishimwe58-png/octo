@@ -88,7 +88,7 @@ App **Octo Assistant** → permissions `whatsapp_business_messaging`,
 
 1. Open <https://vercel.com/dashboard> and click the **octo** project.
 2. **Settings** → **Environment Variables**.
-3. Add these three, one at a time. For each one, tick **Production**,
+3. Add these variables, one at a time. For each one, tick **Production**,
    **Preview** and **Development** so all three environments match.
 
 | Name | Value |
@@ -96,17 +96,52 @@ App **Octo Assistant** → permissions `whatsapp_business_messaging`,
 | `WHATSAPP_PHONE_NUMBER_ID` | `1433371373195279` |
 | `WHATSAPP_VERIFY_TOKEN` | any long random string **you invent**. Keep a copy — you type the same string into Meta in Part 5. |
 | `WHATSAPP_ACCESS_TOKEN` | the `EAA…` token from Part 1 |
-| `WHATSAPP_APP_SECRET` | Meta → **App settings** → **Basic** → **App secret** → **Show**. Without it the webhook cannot tell a real Meta call from someone forging one, and the Settings checklist shows it as missing. |
-| `CRON_SECRET` | `openssl rand -hex 24` (same trick as the verify token). Without it the reminder and daily-summary jobs refuse to run — they message real customers, so an open URL would be a "text everyone" button. Vercel sends this value automatically once it is saved. |
+| `WHATSAPP_APP_SECRET` | 32-character code from Meta — **Part 2b below**. Without it the webhook cannot tell a real Meta call from someone forging one, and the Settings checklist shows it as missing. |
+| `WHATSAPP_APP_ID` | `1020791123715000` — optional, and not a secret. It only makes the links in Settings → WhatsApp open the right Meta page in one click. |
+| `CRON_SECRET` | generated for you by `npm run secrets` (Part 2c). Without it the reminder and daily-summary jobs refuse to run — they message real customers, so an open URL would be a "text everyone" button. Vercel sends this value automatically once it is saved. |
 
-To make a good verify token, run this in a terminal and copy the output:
+### 2b. Find the App secret (the one Meta hides)
 
+The App secret is not on the WhatsApp page and not in Business Settings — it
+lives in the developer dashboard, under a menu that is easy to miss.
+
+1. Open <https://developers.facebook.com/apps/1020791123715000/settings/basic/>
+   (that link goes straight to the right page for **Octo Assistant**).
+   If the link bounces you to the app list, click **Octo Assistant**, then in
+   the left sidebar scroll down to **App settings** → **Basic**.
+2. Find the row labelled **App secret**. It shows dots and a **Show** button.
+3. Press **Show**. Meta asks you to type your Facebook password again — this is
+   normal, it is how it protects the key.
+4. Select the 32-character code (lowercase letters and numbers) and copy it.
+5. In Vercel, add it as `WHATSAPP_APP_SECRET`.
+
+**Checkpoint:** you have 32 characters on your clipboard. Nothing else in the
+dashboard looks like it — the *App ID* next to it is longer and numeric, and the
+*token* from Part 1 starts with `EAA`. If you paste the wrong one the webhook
+rejects every real message, so copy carefully.
+
+Why you may not see it:
+
+| What you see | What is happening |
+| --- | --- |
+| The link opens a list of apps | Your browser is signed in to a different account, or you landed on `business.facebook.com`. Click the app row, or go to <https://developers.facebook.com/apps/> and pick **Octo Assistant**. |
+| No left sidebar at all | The window is too narrow. Widen it, or press the **☰** menu button. |
+| “App settings” is missing | You are in the *business portfolio* (Business Settings), not the app dashboard. Business Settings has no app secret — go back to `developers.facebook.com`. |
+| **Show** asks for a password and then nothing happens | The account signed in is not an admin of the app. Sign in as the account that created it, or ask to be added under **App roles → Roles**. |
+| **“Account confirmation needed”** or **“Developer Platform Blocked User Error”** | Meta flagged the developer account for “unusual activity” and now redirects every `developers.facebook.com` page to that screen. Business Settings still works, so Part 1 is fine — but the app secret cannot be read until you press **Confirm Account** and finish the steps (usually a phone number and a selfie/ID). Nothing on your side is broken and no code change helps; this is the one blocker only you can clear. |
+| The page says the app is restricted | Add the app secret anyway; the restriction is about permissions, not the secret. |
+
+### 2c. Generate the two random secrets
+
+You never have to invent these by hand. In the project folder run:
+
+```bash
+npm run secrets
 ```
-openssl rand -hex 24
-```
 
-Or just mash the keyboard for 40 characters. There is no rule beyond "long and
-not guessable".
+It prints a ready-to-copy `WHATSAPP_VERIFY_TOKEN` and `CRON_SECRET`, plus the
+link to the app-secret page. Nothing is written to disk and nothing is sent
+anywhere.
 
 4. Go to **Deployments**, open the newest deployment, **⋯** → **Redeploy**.
 
@@ -140,7 +175,10 @@ Underneath the buttons there is a short checklist that reads the server's own
 settings. When everything is right it says **"Everything WhatsApp needs is in
 place."** If it lists something instead, that line is the missing piece — for
 example *"Webhook signature check. Add WHATSAPP_APP_SECRET…"* means Part 2 is
-missing that variable. Nothing has to be dug out of logs.
+missing that variable. Each line also carries a link (**Open Meta → App settings
+→ Basic**) that opens the exact page the value lives on, and the app-secret line
+spells out the three clicks after that. Nothing has to be dug out of logs, and
+nothing has to be found by hunting through the Meta dashboard.
 
 Because every business keeps its own number ID, the server variable
 `WHATSAPP_PHONE_NUMBER_ID` is only a fallback. Messages leave from the ID saved

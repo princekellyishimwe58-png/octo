@@ -165,4 +165,5 @@ npm run build      # production build
 npm run typecheck  # tsc --noEmit
 npm run lint       # eslint
 npm run smoke      # check a deployed URL (default: production); no login needed
+npm run secrets    # print a ready-to-paste WHATSAPP_VERIFY_TOKEN + CRON_SECRET
 ```

@@ -21,6 +21,11 @@ export async function GET() {
     tokenConfigured: Boolean(process.env.WHATSAPP_ACCESS_TOKEN?.trim()),
     verifyTokenConfigured: Boolean(process.env.WHATSAPP_VERIFY_TOKEN?.trim()),
     appSecretConfigured: Boolean(process.env.WHATSAPP_APP_SECRET?.trim()),
+    // Without the service role key the webhook cannot save an incoming message,
+    // so a customer would message you and nothing would appear in Octo.
+    adminConfigured: Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY?.trim()),
     phoneNumberId: process.env.WHATSAPP_PHONE_NUMBER_ID?.trim() || null,
+    // Public app ID, used only to build links straight into the right Meta page.
+    metaAppId: process.env.WHATSAPP_APP_ID?.trim() || null,
   });
 }

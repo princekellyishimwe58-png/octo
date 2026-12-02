@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { AlertTriangle, CheckCircle2, Loader2 } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ExternalLink, Loader2 } from "lucide-react";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
 
@@ -17,7 +17,9 @@ interface ServerHealth {
   tokenConfigured: boolean;
   verifyTokenConfigured: boolean;
   appSecretConfigured: boolean;
+  adminConfigured?: boolean;
   phoneNumberId: string | null;
+  metaAppId?: string | null;
 }
 
 interface Check {
@@ -25,6 +27,12 @@ interface Check {
   ok: boolean;
   title: string;
   fix?: string;
+  /** Jumps straight to the Meta page where the missing value lives. */
+  link?: { href: string; label: string };
+  /** The exact clicks, for when the Meta dashboard has been moved again. */
+  steps?: string[];
+  /** The one Meta-side blocker no amount of clicking will fix. */
+  note?: string;
 }
 
 export function WhatsAppHealth({
@@ -83,6 +91,14 @@ export function WhatsAppHealth({
 
   const saved = (savedPhoneId ?? "").trim();
   const fallbackId = health.phoneNumberId ?? "";
+  // Deep links, so nobody has to hunt through the Meta dashboard again. With no
+  // app ID configured we still land on the app list rather than a dead link.
+  const appId = (health.metaAppId ?? "").trim();
+  const appsUrl = "https://developers.facebook.com/apps/";
+  const basicUrl = appId ? `${appsUrl}${appId}/settings/basic/` : appsUrl;
+  const consoleUrl = appId
+    ? `${appsUrl}${appId}/whatsapp-business/wa-dev-console/`
+    : appsUrl;
 
   const checks: Check[] = [
     {
@@ -90,12 +106,14 @@ export function WhatsAppHealth({
       ok: health.tokenConfigured,
       title: "Access token on the server",
       fix: "Add WHATSAPP_ACCESS_TOKEN in Vercel → Environment Variables, then redeploy.",
+      link: { href: consoleUrl, label: "Open Meta → API Setup" },
     },
     {
       key: "verify",
       ok: health.verifyTokenConfigured,
       title: "Webhook verify token on the server",
       fix: "Add WHATSAPP_VERIFY_TOKEN in Vercel, then redeploy. It must match the string you gave Meta.",
+      link: { href: consoleUrl, label: "Open Meta → Webhook" },
     },
     {
       key: "saved",
@@ -107,7 +125,20 @@ export function WhatsAppHealth({
       key: "signature",
       ok: health.appSecretConfigured,
       title: "Webhook signature check",
-      fix: "Add WHATSAPP_APP_SECRET in Vercel (Meta → App settings → Basic → App secret), then redeploy — otherwise anyone could send fake customer messages to your webhook.",
+      fix: "Add WHATSAPP_APP_SECRET in Vercel, then redeploy — otherwise anyone could send fake customer messages to your webhook.",
+      link: { href: basicUrl, label: "Open Meta → App settings → Basic" },
+      steps: [
+        "On the page this link opens, find the field labelled App secret.",
+        "Press Show, then type your Facebook password when Meta asks.",
+        "Copy the 32-character code and paste it into WHATSAPP_APP_SECRET in Vercel.",
+      ],
+      note: "If that page says “Account confirmation needed” or “Developer Platform Blocked User Error”, Meta has flagged your developer account. Finish the confirmation it asks for — until then every developers.facebook.com page redirects there.",
+    },
+    {
+      key: "admin",
+      ok: health.adminConfigured !== false,
+      title: "Database write key on the server",
+      fix: "Add SUPABASE_SERVICE_ROLE_KEY in Vercel (Supabase → Project Settings → API keys → secret), then redeploy — without it incoming messages are dropped.",
     },
     {
       key: "connected",
@@ -156,7 +187,34 @@ export function WhatsAppHealth({
           <li key={problem.key} className="flex items-start gap-2">
             <AlertTriangle className={cn("mt-0.5 size-4 shrink-0", "text-accent")} />
             <span className="text-sm text-muted-foreground">
-              <span className="font-medium text-foreground">{problem.title}.</span> {problem.fix}
+              <span>
+                <span className="font-medium text-foreground">{problem.title}.</span>{" "}
+                {problem.fix}
+                {problem.link ? (
+                  <>
+                    {" "}
+                    <a
+                      href={problem.link.href}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 font-medium text-primary underline underline-offset-2"
+                    >
+                      {problem.link.label}
+                      <ExternalLink className="size-3" />
+                    </a>
+                  </>
+                ) : null}
+                {problem.link && problem.steps ? (
+                  <ol className="mt-1.5 flex list-decimal flex-col gap-0.5 pl-4 text-[13px]">
+                    {problem.steps.map((step) => (
+                      <li key={step}>{step}</li>
+                    ))}
+                  </ol>
+                ) : null}
+                {problem.link && problem.note ? (
+                  <span className="mt-1.5 block text-[13px] italic">{problem.note}</span>
+                ) : null}
+              </span>
             </span>
           </li>
         ))}
