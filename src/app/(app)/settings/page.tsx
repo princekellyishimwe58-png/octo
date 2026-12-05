@@ -11,6 +11,7 @@ import { PageHeader } from "@/components/page-header";
 import { SavedPill } from "@/components/saved-pill";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { WhatsAppHealth } from "@/components/whatsapp-health";
+import { OwnMetaApp } from "@/components/own-meta-app";
 import { OwnerAlerts } from "@/components/owner-alerts";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -267,6 +268,9 @@ export default function SettingsPage() {
                 connected={business.whatsapp_connected}
               />
             </div>
+
+            {/* A shop that brings its own Meta app stops depending on ours. */}
+            <OwnMetaApp />
           </div>
         </Section>
 

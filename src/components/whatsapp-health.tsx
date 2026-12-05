@@ -149,11 +149,26 @@ export function WhatsAppHealth({
   ];
 
   if (lastMessageAt === null) {
+    // Once every other line is green, the honest suspect is Meta's own publish
+    // status: an unpublished app is delivered nothing but dashboard test
+    // webhooks, so the badge can be green while real chats never arrive.
+    const everythingElseIsSet = checks.every((check) => check.ok);
     checks.push({
       key: "traffic",
       ok: false,
       title: "No messages received yet",
       fix: "Send a WhatsApp message to your business number to finish the test.",
+      link: { href: `${appsUrl}${appId}/dashboard/`, label: "Open Meta → App dashboard" },
+      steps: everythingElseIsSet
+        ? [
+            "Check App Publish Status on the right of the dashboard.",
+            "If it says Unpublished, no real customer message will ever reach Octo — Meta only delivers dashboard test webhooks until the app is live.",
+            "Press Publish / Go live and finish what it asks (privacy policy and data-deletion URLs, icon, category, business verification).",
+          ]
+        : undefined,
+      note: everythingElseIsSet
+        ? "Until this is fixed, a message you send yourself may appear here while your customers' messages never do."
+        : undefined,
     });
   }
 

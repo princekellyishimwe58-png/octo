@@ -59,7 +59,7 @@ export async function GET(request: Request) {
   let skipped = 0;
 
   for (const business of (businesses ?? []) as Business[]) {
-    const line = lineForBusiness(business);
+    const line = await lineForBusiness(business);
     if (!line) {
       skipped += 1;
       continue;

@@ -41,7 +41,7 @@ export async function GET(request: Request) {
 
   for (const booking of bookings ?? []) {
     const business = (booking as { businesses?: Business | null }).businesses ?? null;
-    const line = lineForBusiness(business);
+    const line = await lineForBusiness(business);
     if (!line) {
       skipped += 1;
       continue;

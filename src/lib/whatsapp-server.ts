@@ -1,5 +1,7 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Business } from "./types";
 import { getSupabaseAdmin } from "./supabase/server";
+import { openSecret } from "./crypto";
 import { businessLine, envWhatsAppLine, type WhatsAppLine } from "./whatsapp";
 
 /**
@@ -10,13 +12,60 @@ import { businessLine, envWhatsAppLine, type WhatsAppLine } from "./whatsapp";
  *   2. The WHATSAPP_PHONE_NUMBER_ID environment variable (single-shop installs
  *      and demo mode).
  *
- * The token is always the server's; only the number changes. That way a second
- * customer gets their own number without a second Meta app.
+ * The token is the shop's own if they brought their own Meta app (see
+ * `ownToken` below), otherwise the server's. Only the number changes per shop.
  */
-export function lineForBusiness(
-  business: Pick<Business, "whatsapp_phone_id"> | null | undefined,
-): WhatsAppLine | null {
-  return businessLine(business?.whatsapp_phone_id) ?? envWhatsAppLine();
+
+/** Set once the credentials table is known to be absent, so we stop asking. */
+let credentialsMissing = false;
+
+/**
+ * A shop's own access token, decrypted. Null when they use the shared app.
+ *
+ * This table has row-level security on with no policies, so the browser can
+ * never read it; only the service role can, which is the server.
+ */
+async function ownToken(
+  supabase: SupabaseClient,
+  businessId: string,
+): Promise<string | null> {
+  if (credentialsMissing) return null;
+
+  const { data, error } = await supabase
+    .from("whatsapp_credentials")
+    .select("token_cipher")
+    .eq("business_id", businessId)
+    .maybeSingle();
+
+  if (error) {
+    // Missing table is the normal state until schema.sql is run; anything else
+    // is worth a line in the logs but must never take a live line down.
+    if (/does not exist|schema cache/i.test(error.message)) credentialsMissing = true;
+    else console.warn("Could not read a shop's own WhatsApp token:", error.message);
+    return null;
+  }
+
+  if (!data?.token_cipher) return null;
+
+  const token = openSecret(data.token_cipher as string);
+  if (!token) {
+    console.warn(
+      "A shop has its own WhatsApp token stored, but it cannot be opened — check OCTO_SECRET_KEY.",
+    );
+  }
+  return token;
+}
+
+export async function lineForBusiness(
+  business: Pick<Business, "id" | "whatsapp_phone_id"> | null | undefined,
+): Promise<WhatsAppLine | null> {
+  const phoneNumberId = (business?.whatsapp_phone_id ?? "").trim();
+  if (!phoneNumberId) return envWhatsAppLine();
+
+  const supabase = getSupabaseAdmin();
+  const own = supabase && business?.id ? await ownToken(supabase, business.id) : null;
+
+  return businessLine(phoneNumberId, own ?? undefined);
 }
 
 /**
@@ -46,5 +95,5 @@ export async function lineForOwner(
   ownerId: string,
 ): Promise<{ business: Business | null; line: WhatsAppLine | null }> {
   const business = await businessForOwner(ownerId);
-  return { business, line: lineForBusiness(business) };
+  return { business, line: await lineForBusiness(business) };
 }

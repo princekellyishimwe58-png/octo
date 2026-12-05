@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { envWhatsAppLine, sendWhatsAppText, type WhatsAppLine } from "@/lib/whatsapp";
-import { businessForOwner } from "@/lib/whatsapp-server";
+import { businessForOwner, lineForBusiness } from "@/lib/whatsapp-server";
 import { businessLine } from "@/lib/whatsapp";
 import { getSupabaseUser, supabaseAuthEnabled } from "@/lib/supabase/server";
 
@@ -31,7 +31,8 @@ export async function POST(request: Request) {
     }
     // Prefer the line saved in Settings; fall back to the env line.
     const business = await businessForOwner(user.id);
-    line = businessLine(business?.whatsapp_phone_id) ?? undefined;
+    // A saved line wins, including the shop's own token if they brought one.
+    line = business?.whatsapp_phone_id ? await lineForBusiness(business) : undefined;
 
     // Onboarding runs before the business row exists, so accept the ID the owner
     // just verified with Meta — but never override a line that is already saved.

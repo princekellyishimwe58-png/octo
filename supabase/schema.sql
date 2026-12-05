@@ -178,5 +178,22 @@ create policy "owners manage their bookings"
     where b.id = bookings.business_id and b.owner_id = auth.uid()
   ));
 
+-- ------------------------------------------------- per-shop Meta token
+
+-- A shop that brings its own Meta app hands us its own access token. It is
+-- sealed with AES-256-GCM using OCTO_SECRET_KEY before it ever reaches this
+-- table, so the column holds ciphertext only.
+--
+-- RLS is enabled with NO policies, on purpose: the browser cannot read this
+-- table at all, not even its own row. Only the service role (the server) can,
+-- and the server never sends the token back to a browser.
+create table if not exists public.whatsapp_credentials (
+  business_id uuid primary key references public.businesses (id) on delete cascade,
+  token_cipher text not null,
+  updated_at timestamptz not null default now()
+);
+
+alter table public.whatsapp_credentials enable row level security;
+
 -- The service role key used by the webhook and cron jobs bypasses RLS by
 -- design, so no extra policy is needed for server-side automation.

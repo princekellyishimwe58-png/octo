@@ -293,6 +293,51 @@ Then press **Connect WhatsApp** again.
 
 ---
 
+## Part 7 — A shop with its own Meta app (optional)
+
+By default every shop sends through the operator's Meta app and token. A larger
+customer may insist on their own. Then:
+
+1. Run the `whatsapp_credentials` block at the end of `supabase/schema.sql` in
+   Supabase → SQL Editor. That table has row-level security on and **no
+   policies**, so no browser can read it — only the server's service role can.
+2. Generate a storage key once: `npm run secrets` prints `OCTO_SECRET_KEY`.
+   Add it in Vercel and redeploy. Without it nothing is stored, on purpose: a
+   token is never written in clear text.
+3. In Octo → **Settings → WhatsApp → Use your own Meta app**, paste that shop's
+   token and press **Check and save**. The server asks Meta whether the token
+   can read this shop's phone number ID; only then is it sealed with AES-256-GCM
+   and stored.
+
+The token is never sent back to a browser. If `OCTO_SECRET_KEY` is ever lost,
+the stored tokens cannot be opened — the shop falls back to the shared app and
+you re-enter the token.
+
+---
+
+## Part 8 — Publish the app (nothing real is delivered before this)
+
+This is the step people miss, because every checklist in Octo can be green while
+the app remains **Unpublished**. Meta's own Configuration page says it plainly:
+
+> Apps will only be able to receive test webhooks sent from the app dashboard
+> while the app is unpublished. No production data, including from app admins,
+> developers or testers, will be delivered unless the app has been published.
+
+So a test message from Meta's dashboard may arrive while a real customer's
+message never does. To go live:
+
+1. Meta → **App dashboard** → **App Publish Status** → **Publish** / **Go live**.
+2. Supply what it asks for: a **privacy policy URL**, a **data deletion
+   instructions URL**, an **app icon**, and a **category**.
+3. Finish **business verification** (App dashboard → Required actions). Meta
+   will not deliver production traffic at scale without it.
+
+Octo's Settings checklist calls this out when the server is fully configured but
+no message has ever arrived — that combination is almost always this one.
+
+---
+
 ## How the pieces fit (so you can debug it later)
 
 - **Meta phone number ID** (`1433371373195279`) → identifies *your WhatsApp
@@ -307,11 +352,12 @@ Then press **Connect WhatsApp** again.
 
 The `whatsapp_phone_id` column is `unique`, so one Meta number can only belong
 to one business. Incoming messages are routed by that ID, and outgoing messages
-now leave from the same ID, so two customers sharing a deployment never send
-from each other's number. What is still per-install is the access token: each
-customer's number is added to the same Meta app, so one system-user token can
-reach all of them. A customer with their own Meta app would need their own
-token — that is the only remaining multi-tenant gap.
+leave from the same ID, so two customers sharing a deployment never send from
+each other's number.
+
+The access token is per-install by default: each customer's number is added to
+the same Meta app, so one system-user token reaches all of them. A shop that
+would rather not depend on that can bring its own app — see **Part 7**.
 
 ---
 

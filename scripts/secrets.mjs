@@ -2,9 +2,10 @@
 /**
  * npm run secrets
  *
- * Prints the two secrets that nobody else can give you — the webhook verify
- * token and the cron secret — already generated. The app secret is the only one
- * Meta hands out (Meta → App settings → Basic → App secret → Show).
+ * Prints the secrets that nobody else can give you — the webhook verify token,
+ * the cron secret, and the key that encrypts a shop's own Meta token — already
+ * generated. The app secret is the only one Meta hands out (Meta → App settings
+ * → Basic → App secret → Show).
  *
  * Nothing is written to disk and nothing is sent anywhere: copy the values into
  * Vercel → Settings → Environment Variables, tick Production, Preview and
@@ -15,6 +16,8 @@ import { randomBytes } from "node:crypto";
 
 const verifyToken = randomBytes(24).toString("hex");
 const cronSecret = randomBytes(24).toString("hex");
+// 32 bytes, hex: the AES-256 key that seals a shop's own Meta token at rest.
+const secretKey = randomBytes(32).toString("hex");
 
 const line = "─".repeat(64);
 
@@ -28,6 +31,9 @@ ${line}
 
   CRON_SECRET
   ${cronSecret}
+
+  OCTO_SECRET_KEY   (only needed for "Use your own Meta app")
+  ${secretKey}
 
 ${line}
   Next steps

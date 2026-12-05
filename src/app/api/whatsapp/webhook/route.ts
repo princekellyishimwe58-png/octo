@@ -52,7 +52,7 @@ async function alertOwner(business: Business, message: string) {
   const to = business.notify_phone?.trim();
   if (!to) return false;
 
-  const line = lineForBusiness(business);
+  const line = await lineForBusiness(business);
   if (!line) {
     console.warn("Owner alert skipped: the business has no WhatsApp line configured.");
     return false;
@@ -240,7 +240,7 @@ export async function POST(request: Request) {
 
   // The reply leaves from the business's own number, so a second customer's
   // messages never appear to come from the first one.
-  await sendWhatsAppText(inbound.from, answer.body, lineForBusiness(business));
+  await sendWhatsAppText(inbound.from, answer.body, await lineForBusiness(business));
 
   // The owner asked to hear about anything the assistant couldn't answer.
   if (!answer.confident && business.notify_escalation) {
