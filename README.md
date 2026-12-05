@@ -53,6 +53,7 @@ src/
       whatsapp/send/route.ts      outbound messages (confirmations, reminders)
       whatsapp/test/route.ts      "Test it" button during onboarding
       whatsapp/verify/route.ts    "Check with Meta" — read-only ID check
+      whatsapp/credentials/route.ts a shop's own Meta token, sealed at rest
       whatsapp/health/route.ts    which server variables exist, for the checklist
       assistant/reply/route.ts    one reply endpoint (LLM, then local fallback)
       owner-alerts/route.ts       saves the owner's personal alert number
@@ -68,6 +69,7 @@ src/
     analytics.ts              dashboard numbers
     whatsapp.ts               Cloud API helpers (per-business lines)
     whatsapp-server.ts        which line a business sends from
+    crypto.ts                 seals a shop's own token (AES-256-GCM)
     cron-auth.ts              Bearer check shared by both cron jobs
     supabase/                 browser + server clients
 supabase/schema.sql           tables + row-level security
