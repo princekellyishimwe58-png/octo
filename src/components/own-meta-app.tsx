@@ -148,7 +148,7 @@ export function OwnMetaApp() {
                   variant="soft"
                   size="sm"
                   onClick={save}
-                  disabled={busy || token.trim().length < 40}
+                  disabled={busy || token.trim().length < 40 || state.tableReady === false}
                 >
                   {busy ? <Loader2 className="animate-spin" /> : <ShieldCheck />}
                   {busy ? "Checking with Meta…" : "Check and save"}
@@ -163,6 +163,13 @@ export function OwnMetaApp() {
                   server — run <code className="font-mono">npm run secrets</code> to generate one.
                 </p>
               )}
+              {state.tableReady === false ? (
+                <p className="text-[13px] text-muted-foreground">
+                  This install is missing the credentials table, so nothing can be saved yet. Run
+                  the <code className="font-mono">whatsapp_credentials</code> block of{" "}
+                  <code className="font-mono">supabase/schema.sql</code> in Supabase, then reload.
+                </p>
+              ) : null}
             </>
           )}
 
