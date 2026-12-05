@@ -83,6 +83,12 @@ async function main() {
       const ready = data.tokenConfigured && data.verifyTokenConfigured && data.appSecretConfigured;
       if (ready) pass("Server env vars", line);
       else warn("Server env vars incomplete", line);
+
+      // Only shops that bring their own Meta app need sealing, so this is a
+      // warning rather than a failure: the shared line still works without it.
+      if (data.adminConfigured && !data.secretKeyConfigured) {
+        warn("Own Meta apps disabled", "set OCTO_SECRET_KEY (npm run secrets) to seal a shop's token");
+      }
     }
   } catch (error) {
     fail("Health endpoint", error.message);
@@ -115,6 +121,7 @@ async function main() {
     ["/api/whatsapp/send", json({ to: "+254700000000", body: "smoke test" })],
     ["/api/whatsapp/test", json({ to: "+254700000000", businessName: "smoke" })],
     ["/api/whatsapp/verify", json({ phoneNumberId: "1433371373195279" })],
+    ["/api/whatsapp/credentials", json({ token: "smoke-test-token-that-is-long-enough-to-pass-length-checks" })],
     ["/api/assistant/reply", json({ message: "hi", context: { businessName: "smoke", faqs: [] } })],
     ["/api/owner-alerts", json({ phone: null })],
     ["/api/cron/reminders", { method: "GET" }],
