@@ -1,112 +1,128 @@
-# START HERE — the 5 things left, in order
+# START HERE — 5 steps, in order
 
-Octo is already live at <https://octo-black.vercel.app>. Everything is built.
-What's left is **not code** — it's four clicks in three websites that only you
-can do, because they need your logins.
+Octo is live at <https://octo-black.vercel.app>. The code is finished. What is
+left is five clicks in websites only you can log into.
 
-Read one step at a time. Do the step, then do the "you're done when" check.
-If you get lost, run this in a terminal and it will tell you what is still
-missing:
+**Read one step at a time.** Do it, then do the "you're done when" check.
+If you get lost, run this and it tells you what is still missing:
 
 ```bash
 npm run setup
 ```
 
-It prints a ✓ or ✖ for each thing. Come back here for every ✖.
+✓ = done, ✖ = still to do. Come back here for each ✖.
+
+> **One thing to know before you start:** the database this app was pointing at
+> has been **deleted**, so today nobody can sign in and no message can be saved.
+> That is Step 0. Nothing else works until it's done, so do it first.
 
 ---
 
-## Step 1 — Give the server its encryption key (5 min)
+## Step 0 — Make a new database (10 min) ⚠️ do this first
 
-This is the key that locks up a shop's own WhatsApp password before it's saved.
-Without it, the "Use your own Meta app" box refuses to save. That's on purpose:
-better to refuse than to store a password in plain text.
+Think of the database as the app's notebook. The old notebook was thrown away,
+so the app has nothing to write in. We make a new one and give the app its
+address.
 
-1. Open a terminal in this folder.
-2. Run:
+1. Go to <https://supabase.com/dashboard> and sign in.
+2. Click **New project**. Name it `octo`. Pick the region closest to you
+   (Europe (Frankfurt) is fine for Kenya). Save the **database password** it
+   shows you somewhere safe — you won't need it for Octo, but you can't see it
+   again.
+3. Wait ~2 minutes until the project finishes building.
+4. In the left sidebar click **Project Settings** (the gear) → **API**.
+   You need three values from this page. Copy each one:
+   - **Project URL** — looks like `https://abcdefgh.supabase.co`
+   - **anon / public** key — a very long string
+   - **service_role** key — another very long string (click *Reveal* if hidden)
+5. Go to <https://vercel.com> → project **octo** → **Settings** →
+   **Environment Variables**. For each of the three, click **Edit** on the
+   existing name (or **Add New** if it's missing), paste the new value, tick
+   **Production**, **Preview** and **Development**, then **Save**:
+   - `NEXT_PUBLIC_SUPABASE_URL` ← Project URL
+   - `NEXT_PUBLIC_SUPABASE_ANON_KEY` ← anon / public key
+   - `SUPABASE_SERVICE_ROLE_KEY` ← service_role key
+6. Still in Supabase: click **SQL Editor** → **New query**. Open the file
+   [supabase/schema.sql](supabase/schema.sql) from this folder, select
+   **everything** (Ctrl+A), copy it, paste it into the box, click **Run**.
+6b. So the sign-in link comes back to the right place: in Supabase click
+   **Authentication** → **URL Configuration**. Set **Site URL** to
+   `https://octo-black.vercel.app` and add
+   `https://octo-black.vercel.app/**` under **Redirect URLs**. Save.
+
+7. Back in Vercel: **Deployments** → newest → **⋯** → **Redeploy** → wait
+   ~2 minutes.
+
+**You're done when:** `npm run setup` no longer says the Supabase project does
+not exist, and <https://octo-black.vercel.app/login> lets you create an account.
+
+> Your old login is gone with the old database. Make a new account, then finish
+> the short setup wizard.
+
+---
+
+## Step 1 — Give the app its encryption key (5 min)
+
+This key locks up a shop's own WhatsApp password before it is saved. Without it
+the app refuses to save one. Refusing is safer than saving it unlocked.
+
+1. In a terminal in this folder, run:
 
    ```bash
    npm run secrets
    ```
 
-3. It prints three values. Copy the one under **OCTO_SECRET_KEY**.
-4. Go to <https://vercel.com> → click the **octo** project → **Settings** →
-   **Environment Variables**.
-5. In the **Key** box type exactly `OCTO_SECRET_KEY`. In **Value** paste the
-   value. Tick **Production**, **Preview**, **Development**. Click **Save**.
-6. Click **Deployments** (top of the page) → the newest one → the **⋯** button
-   → **Redeploy** → **Redeploy** again. Wait ~2 minutes.
+2. It prints three values. Copy the one under **OCTO_SECRET_KEY**.
+3. Vercel → **octo** → **Settings** → **Environment Variables** → **Add New**.
+   Key `OCTO_SECRET_KEY`, value = what you copied, tick all three boxes, **Save**.
+4. **Deployments** → newest → **⋯** → **Redeploy**.
 
-**You're done when:** you open
-<https://octo-black.vercel.app/api/whatsapp/health> and see
+**You're done when:** <https://octo-black.vercel.app/api/whatsapp/health> shows
 `"secretKeyConfigured":true`.
 
 > Never paste that key into a chat, a file, or a message. Only Vercel.
 
 ---
 
-## Step 2 — Make one table in Supabase (5 min)
+## Step 2 — Flip the Meta app to Live (2 min + waiting)
 
-The database is missing one small table. Nothing can be saved there until you
-add it by hand.
-
-1. Go to <https://supabase.com/dashboard> → your Octo project.
-2. On the left, click **SQL Editor** → **New query**.
-3. Open the file [supabase/schema.sql](supabase/schema.sql) in this folder.
-   Scroll to near the bottom, find the part that starts with
-   `-- per-shop Meta token`.
-4. Copy from `create table if not exists public.whatsapp_credentials (` all the
-   way down to the last `;` of that section.
-5. Paste it into the empty query box. Click **Run** (or press Ctrl+Enter).
-6. You should see **Success. No rows returned**.
-
-**You're done when:** you click **Table Editor** on the left and
-`whatsapp_credentials` is in the list, or `npm run setup` shows a ✓ next to
-"whatsapp_credentials table".
-
-> If you've never run the whole file before, just paste the **entire**
-> `schema.sql` instead. It only creates things that don't exist, so running it
-> twice is harmless.
-
----
-
-## Step 3 — Flip the Meta app to Live (2 min + waiting)
-
-Right now Meta's app is in "Unpublished" mode. In that mode **real customers
-cannot message you at all** — Meta silently drops their messages. No amount of
-green ticks in Octo changes that.
+Right now Meta's app is **Unpublished**. In that mode real customers cannot
+message you at all — Meta drops their messages and nobody ever finds out.
 
 1. Go to <https://developers.facebook.com/apps/1020791123715000/app-settings/basic/>.
-2. At the top there is a switch that says **App Mode: Development**. Turn it on
-   to **Live**.
-3. Meta will ask for a few things it needs before going live (usually a
-   **Privacy Policy URL** — any page on your site is fine, e.g.
-   `https://octo-black.vercel.app/privacy`, plus a category and an icon).
-   Fill them in, then confirm.
+2. At the top, switch **App Mode** from **Development** to **Live**.
+3. Meta will ask for a few things first — usually a **Privacy Policy URL**
+   (`https://octo-black.vercel.app/privacy` is fine), a category, and an icon.
+   Fill them in and confirm.
 
-**You're done when:** the top of that page says **Live** instead of
-**Development**.
+**You're done when:** that page says **Live** at the top.
 
 > While it says Development, only phone numbers you added as testers can
-> message the number. If your own phone is a tester, you can still test with
-> Step 4 today.
+> message your number. If your phone is a tester you can still do Step 4 today.
 
 ---
 
-## Step 4 — Send a real message and watch it appear (2 min)
+## Step 3 — Tell Octo your WhatsApp number (2 min)
 
 1. Sign in at <https://octo-black.vercel.app/login>.
 2. Go to **Settings** → **WhatsApp**.
-3. Paste the phone number ID `1433371373195279` and click **Check with Meta**.
-   It should say the number is `+1 555 181 8705`.
-4. From your own phone, send WhatsApp **"hi"** to **+1 555 181 8705**.
-5. Within ~10 seconds, open **Conversations** in Octo.
+3. Paste the phone number ID `1433371373195279`, then click **Check with Meta**.
+   It should come back as `+1 555 181 8705`.
 
-**You're done when:** your message is sitting there, with a reply from the
-assistant under it.
+**You're done when:** Octo says the number is connected.
 
-If nothing appears, look at <https://vercel.com> → octo → **Logs** and read the
-newest red line. Then check **Step 2** — a missing table is the usual cause.
+---
+
+## Step 4 — Send a real message (2 min)
+
+1. From your own phone, WhatsApp **"hi"** to **+1 555 181 8705**.
+2. Count to ten. Open **Conversations** in Octo.
+
+**You're done when:** your message is there and the assistant has replied under
+it.
+
+Nothing there? Vercel → octo → **Logs**, read the newest red line, then re-check
+Step 0 (a wrong database address is the usual cause of silence).
 
 ---
 
@@ -116,27 +132,20 @@ newest red line. Then check **Step 2** — a missing table is the usual cause.
 npm run setup
 ```
 
-**You're done when:** every line is a ✓ and it says *"Everything on the server
-is set."*
-
-Then, if you want the deeper check:
-
-```bash
-npm run smoke
-```
-
-It should end with **PASS**.
+**You're done when:** every line is ✓ and it says *"Everything on the server is
+set."* For the deeper check, `npm run smoke` should end in **PASS**.
 
 ---
 
-## If something is wrong, it's one of these four
+## If something is wrong, it's one of these
 
 | What you see | What it means | Fix |
 | --- | --- | --- |
-| `npm run setup` says *App secret MISSING* | Meta's app password isn't in Vercel | Meta → App settings → Basic → **App secret** → Show → copy → add as `WHATSAPP_APP_SECRET` in Vercel → redeploy |
-| Settings says *Storing a token needs OCTO_SECRET_KEY* | Step 1 not done yet | Do Step 1 |
-| Settings says the table is missing | Step 2 not done yet | Do Step 2 |
-| Customers message and nothing appears | Meta app still Unpublished, or the webhook isn't subscribed to **messages** | Step 3, then Meta → WhatsApp → Configuration → Webhook → subscribe to `messages` |
+| `npm run setup` says *Supabase project … does not exist* | The database address in Vercel points at a deleted project | Step 0 |
+| Sign-in email never arrives | Supabase's built-in email sender is slow or limited | Supabase → **Authentication** → **URL Configuration** (see Step 0, part 6b), then check spam; for real use, add your own email sender under **Authentication** → **Emails** |
+| `npm run setup` says *App secret MISSING* | Meta's app password isn't in Vercel | Meta → App settings → Basic → **App secret** → Show → add as `WHATSAPP_APP_SECRET` → redeploy |
+| Settings says *Storing a token needs OCTO_SECRET_KEY* | Step 1 not done | Step 1 |
+| Settings says the table is missing | The SQL in Step 0 wasn't run | Step 0, part 6 |
+| Customers message, nothing appears | App still Unpublished, or webhook not subscribed to **messages** | Step 2, then Meta → WhatsApp → Configuration → Webhook → tick `messages` |
 
-Deeper, older notes live in [WHATSAPP_SETUP.md](WHATSAPP_SETUP.md) — but for
-right now, this file is enough.
+Longer, older notes: [WHATSAPP_SETUP.md](WHATSAPP_SETUP.md).

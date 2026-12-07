@@ -64,7 +64,21 @@ row(
 );
 
 section("Step 2 — the database (Supabase)");
-if (data.credentialsTableReady === true) {
+const detail = data.credentialsTableDetail ?? "";
+// A host that does not resolve is not a missing table: the whole project is
+// gone, so nothing at all can be saved until a new one is wired in.
+const unreachable = /ENOTFOUND|unreachable/i.test(detail);
+
+if (unreachable) {
+  row(
+    false,
+    "Supabase project",
+    `${data.supabaseHost ?? "the project host"} does not exist (${detail.replace(/^unreachable: /, "")})`,
+  );
+  console.log(`\n  \x1b[1mThis one comes first.\x1b[0m The database project the app points at has been`);
+  console.log(`  deleted or renamed, so sign-in, saving and incoming messages all fail.`);
+  console.log(`  Follow Step 0 in START-HERE.md, then run this again.\n`);
+} else if (data.credentialsTableReady === true) {
   row(true, "whatsapp_credentials table", "created");
 } else if (data.credentialsTableReady === false) {
   row(false, "whatsapp_credentials table", "run the whatsapp_credentials block in schema.sql");

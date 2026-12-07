@@ -35,7 +35,14 @@ export default function LoginPage() {
       options: { emailRedirectTo: `${window.location.origin}/home` },
     });
     if (authError) {
-      setError("We couldn't send the link. Please try again in a moment.");
+      // A network-level failure means the database address is wrong or the
+      // project is gone, which "try again" would never fix. Say which it is.
+      const unreachable = /fetch|network|ENOTFOUND|ECONN/i.test(authError.message);
+      setError(
+        unreachable
+          ? "Octo can't reach its database. If this is your install, run `npm run setup` to see what is missing."
+          : "We couldn't send the link. Please try again in a moment.",
+      );
       setState("idle");
       return;
     }
