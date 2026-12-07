@@ -69,7 +69,8 @@ if (data.credentialsTableReady === true) {
 } else if (data.credentialsTableReady === false) {
   row(false, "whatsapp_credentials table", "run the whatsapp_credentials block in schema.sql");
 } else if (data.credentialsTableReady === null) {
-  console.log(`  ${dim("? whatsapp_credentials table     cannot tell — no service key to ask with")}`);
+  const why = data.credentialsTableDetail ? ` (${data.credentialsTableDetail})` : "";
+  console.log(`  ${dim(`? whatsapp_credentials table     cannot tell${why} — check Vercel logs`)}`);
 } else {
   console.log(`  ${dim("? whatsapp_credentials table     not reported — deploy the newest code")}`);
 }
