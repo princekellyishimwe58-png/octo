@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { canStoreSecrets } from "@/lib/crypto";
-import { getSupabaseAdmin, supabaseAuthEnabled } from "@/lib/supabase/server";
+import { supabaseAuthEnabled } from "@/lib/supabase/server";
 
 /**
  * GET /api/whatsapp/health
@@ -30,21 +30,40 @@ interface TableProbe {
  * line in the checklist instead of a failure the owner meets when saving.
  */
 async function probeCredentialsTable(): Promise<TableProbe> {
-  const supabase = getSupabaseAdmin();
-  if (!supabase) return { ready: null, detail: "no service key" };
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+  if (!url || !key) return { ready: null, detail: "no service key" };
 
-  const { error } = await supabase.from("whatsapp_credentials").select("business_id").limit(1);
-  if (!error) return { ready: true, detail: null };
-
-  const message = error.message ?? "";
-  if (/does not exist|schema cache|find the table|relation/i.test(message)) {
-    return { ready: false, detail: error.code ?? "missing table" };
+  // Asked over plain REST rather than the Supabase client, because the HTTP
+  // status is what distinguishes "table not created" from "the key is wrong"
+  // — and the owner needs different instructions for each.
+  let response: Response;
+  try {
+    response = await fetch(
+      `${url.replace(/\/$/, "")}/rest/v1/whatsapp_credentials?select=business_id&limit=1`,
+      {
+        headers: { apikey: key, authorization: `Bearer ${key}` },
+        signal: AbortSignal.timeout(5000),
+        cache: "no-store",
+      },
+    );
+  } catch (error) {
+    console.warn("Could not reach Supabase to probe whatsapp_credentials:", error);
+    return { ready: null, detail: "Supabase unreachable" };
   }
 
-  // Anything else is a network or permission problem: not proof the table is
-  // gone, so say so instead of sending the owner to run SQL for nothing.
-  console.warn("Could not probe whatsapp_credentials:", error.code, message);
-  return { ready: null, detail: error.code ?? "query failed" };
+  if (response.ok) return { ready: true, detail: null };
+
+  const body = await response.text().catch(() => "");
+  const code = body.match(/"code"\s*:\s*"([^"]+)"/)?.[1] ?? null;
+
+  // PostgREST answers 404 with PGRST205 when the table is not in the schema cache.
+  if (response.status === 404 || code === "PGRST205" || code === "42P01") {
+    return { ready: false, detail: code ?? "table missing" };
+  }
+
+  console.warn("Could not probe whatsapp_credentials:", response.status, body.slice(0, 200));
+  return { ready: null, detail: `HTTP ${response.status}${code ? ` ${code}` : ""}` };
 }
 
 export async function GET() {
