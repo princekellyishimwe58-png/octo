@@ -49,7 +49,10 @@ async function probeCredentialsTable(): Promise<TableProbe> {
     );
   } catch (error) {
     console.warn("Could not reach Supabase to probe whatsapp_credentials:", error);
-    return { ready: null, detail: "Supabase unreachable" };
+    // The URL is public and the message names the malformed part, so this is
+    // safe to show; a truncated message beats "something went wrong".
+    const reason = error instanceof Error ? error.message : String(error);
+    return { ready: null, detail: `unreachable: ${reason.slice(0, 90)}` };
   }
 
   if (response.ok) return { ready: true, detail: null };
