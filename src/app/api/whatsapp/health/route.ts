@@ -51,7 +51,10 @@ async function probeCredentialsTable(): Promise<TableProbe> {
     console.warn("Could not reach Supabase to probe whatsapp_credentials:", error);
     // The URL is public and the message names the malformed part, so this is
     // safe to show; a truncated message beats "something went wrong".
-    const reason = error instanceof Error ? error.message : String(error);
+    const cause = (error as { cause?: { code?: string; message?: string } })?.cause;
+    const reason = [cause?.code ?? cause?.message, (error as Error)?.message]
+      .filter(Boolean)
+      .join(" ");
     return { ready: null, detail: `unreachable: ${reason.slice(0, 90)}` };
   }
 
@@ -76,6 +79,15 @@ export async function GET() {
     // Without auth there is no owner to check, which is why a demo install must
     // not be given a real WhatsApp token.
     authConfigured: supabaseAuthEnabled(),
+    // The project host only — enough to check by hand that it resolves, and it
+    // is already shipped to every browser as NEXT_PUBLIC_SUPABASE_URL.
+    supabaseHost: (() => {
+      try {
+        return new URL(process.env.NEXT_PUBLIC_SUPABASE_URL ?? "").host || null;
+      } catch {
+        return null;
+      }
+    })(),
     tokenConfigured: Boolean(process.env.WHATSAPP_ACCESS_TOKEN?.trim()),
     verifyTokenConfigured: Boolean(process.env.WHATSAPP_VERIFY_TOKEN?.trim()),
     appSecretConfigured: Boolean(process.env.WHATSAPP_APP_SECRET?.trim()),
