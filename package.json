@@ -9,6 +9,7 @@
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
     "smoke": "node scripts/smoke.mjs",
+    "setup": "node scripts/setup.mjs",
     "secrets": "node scripts/secrets.mjs"
   },
   "dependencies": {

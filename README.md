@@ -85,6 +85,10 @@ the browser otherwise. Screens never know the difference.
 
 ## Going live
 
+Already deployed and only finishing the setup? **[START-HERE.md](START-HERE.md)**
+is the five-step, plain-language version. Then `npm run setup` at any point
+prints exactly what the live deployment is still missing.
+
 1. Copy the env file and fill in what you have:
 
    ```bash
@@ -167,5 +171,6 @@ npm run build      # production build
 npm run typecheck  # tsc --noEmit
 npm run lint       # eslint
 npm run smoke      # check a deployed URL (default: production); no login needed
+npm run setup      # "what is still missing?" — a ✓/✖ list for the live deployment
 npm run secrets    # print a ready-to-paste WHATSAPP_VERIFY_TOKEN + CRON_SECRET
 ```
