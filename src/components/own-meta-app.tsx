@@ -165,9 +165,9 @@ export function OwnMetaApp() {
               )}
               {state.tableReady === false ? (
                 <p className="text-[13px] text-muted-foreground">
-                  This install is missing the credentials table, so nothing can be saved yet. Run
-                  the <code className="font-mono">whatsapp_credentials</code> block of{" "}
-                  <code className="font-mono">supabase/schema.sql</code> in Supabase, then reload.
+                  This install is missing the credentials table, so nothing can be saved yet. Run{" "}
+                  <code className="font-mono">db/schema.sql</code> in the Neon SQL editor, then
+                  reload.
                 </p>
               ) : null}
             </>

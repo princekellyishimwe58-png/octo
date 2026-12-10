@@ -1,6 +1,6 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Business } from "./types";
-import { getSupabaseAdmin } from "./supabase/server";
+import { getDb, type Sql } from "./db";
+import { businessForOwner, businessById, getSealedToken } from "./db/queries";
 import { openSecret } from "./crypto";
 import { businessLine, envWhatsAppLine, type WhatsAppLine } from "./whatsapp";
 
@@ -25,29 +25,23 @@ let credentialsMissing = false;
  * This table has row-level security on with no policies, so the browser can
  * never read it; only the service role can, which is the server.
  */
-async function ownToken(
-  supabase: SupabaseClient,
-  businessId: string,
-): Promise<string | null> {
+async function ownToken(db: Sql, businessId: string): Promise<string | null> {
   if (credentialsMissing) return null;
 
-  const { data, error } = await supabase
-    .from("whatsapp_credentials")
-    .select("token_cipher")
-    .eq("business_id", businessId)
-    .maybeSingle();
-
-  if (error) {
+  let cipher: string | null = null;
+  try {
+    cipher = await getSealedToken(db, businessId);
+  } catch (error) {
     // Missing table is the normal state until schema.sql is run; anything else
     // is worth a line in the logs but must never take a live line down.
-    if (/does not exist|schema cache/i.test(error.message)) credentialsMissing = true;
-    else console.warn("Could not read a shop's own WhatsApp token:", error.message);
+    if (/does not exist/i.test(String(error))) credentialsMissing = true;
+    else console.warn("Could not read a shop's own WhatsApp token:", error);
     return null;
   }
 
-  if (!data?.token_cipher) return null;
+  if (!cipher) return null;
 
-  const token = openSecret(data.token_cipher as string);
+  const token = openSecret(cipher);
   if (!token) {
     console.warn(
       "A shop has its own WhatsApp token stored, but it cannot be opened — check OCTO_SECRET_KEY.",
@@ -62,8 +56,8 @@ export async function lineForBusiness(
   const phoneNumberId = (business?.whatsapp_phone_id ?? "").trim();
   if (!phoneNumberId) return envWhatsAppLine();
 
-  const supabase = getSupabaseAdmin();
-  const own = supabase && business?.id ? await ownToken(supabase, business.id) : null;
+  const db = getDb();
+  const own = db && business?.id ? await ownToken(db, business.id) : null;
 
   return businessLine(phoneNumberId, own ?? undefined);
 }
@@ -73,27 +67,34 @@ export async function lineForBusiness(
  * The query itself is scoped to the authenticated user's id, so this can never
  * read somebody else's row. Returns null in demo mode (no database).
  */
-export async function businessForOwner(ownerId: string): Promise<Business | null> {
-  const supabase = getSupabaseAdmin();
-  if (!supabase) return null;
+export async function businessForOwnerId(ownerId: string): Promise<Business | null> {
+  const db = getDb();
+  if (!db) return null;
 
-  const { data, error } = await supabase
-    .from("businesses")
-    .select("*")
-    .eq("owner_id", ownerId)
-    .maybeSingle();
-
-  if (error) {
-    console.error("Could not load business for owner", error.message);
+  try {
+    return await businessForOwner(db, ownerId);
+  } catch (error) {
+    console.error("Could not load business for owner:", error);
     return null;
   }
-  return (data as Business | null) ?? null;
+}
+
+/** A business by its own id — used by the reminder cron. */
+export async function businessByIdId(id: string): Promise<Business | null> {
+  const db = getDb();
+  if (!db) return null;
+  try {
+    return await businessById(db, id);
+  } catch (error) {
+    console.error("Could not load business:", error);
+    return null;
+  }
 }
 
 /** The owner's business plus the line it sends from. */
 export async function lineForOwner(
   ownerId: string,
 ): Promise<{ business: Business | null; line: WhatsAppLine | null }> {
-  const business = await businessForOwner(ownerId);
+  const business = await businessForOwnerId(ownerId);
   return { business, line: await lineForBusiness(business) };
 }

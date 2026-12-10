@@ -72,7 +72,14 @@ async function main() {
     } else {
       authConfigured = Boolean(data.authConfigured);
       if (!authConfigured) {
-        warn("Demo mode", "no Supabase keys, so there are no accounts to lock endpoints to");
+        warn("Demo mode", "no WorkOS keys, so there are no accounts to lock endpoints to");
+      }
+      if (data.databaseConfigured === false) {
+        warn("No database", "DATABASE_URL is missing, so nothing is saved server-side");
+      } else if (data.databaseReachable === false) {
+        fail("Database unreachable", data.credentialsTableDetail ?? "check DATABASE_URL");
+      } else if (data.schemaReady === false) {
+        warn("Database has no tables", "run db/schema.sql in the Neon SQL editor");
       }
       const line = [
         `token ${data.tokenConfigured ? "set" : "MISSING"}`,
@@ -86,8 +93,11 @@ async function main() {
 
       // Only shops that bring their own Meta app need sealing, so this is a
       // warning rather than a failure: the shared line still works without it.
-      if (data.adminConfigured && !data.secretKeyConfigured) {
-        warn("Own Meta apps disabled", "set OCTO_SECRET_KEY (npm run secrets) to seal a shop's token");
+      if (data.databaseConfigured && !data.secretKeyConfigured) {
+        warn(
+          "Sign-in and own Meta apps disabled",
+          "set OCTO_SECRET_KEY (npm run secrets) — it signs you in and seals a shop's token",
+        );
       }
     }
   } catch (error) {
@@ -124,6 +134,7 @@ async function main() {
     ["/api/whatsapp/credentials", json({ token: "smoke-test-token-that-is-long-enough-to-pass-length-checks" })],
     ["/api/assistant/reply", json({ message: "hi", context: { businessName: "smoke", faqs: [] } })],
     ["/api/owner-alerts", json({ phone: null })],
+    ["/api/workspace", { ...json({ workspace: { business: { id: "biz_smoke" } } }), method: "PUT" }],
     ["/api/cron/reminders", { method: "GET" }],
     ["/api/cron/daily-summary", { method: "GET" }],
   ];

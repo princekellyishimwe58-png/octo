@@ -2,8 +2,8 @@
  * Octo data model.
  *
  * Kept deliberately small: businesses, faqs, services, conversations,
- * messages, bookings. These shapes mirror `supabase/schema.sql` 1:1 so the
- * demo store and Supabase can be swapped without touching the screens.
+ * messages, bookings. These shapes mirror `db/schema.sql` 1:1 so the demo store
+ * and the database can be swapped without touching the screens.
  */
 
 export type BusinessType =

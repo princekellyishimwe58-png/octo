@@ -4,8 +4,8 @@ A calm dashboard where a small business owner in Kenya sets up an AI assistant
 that answers customers on WhatsApp — and stays in control of it.
 
 Built with Next.js (App Router) + Tailwind CSS, with hand-rolled shadcn-style
-primitives, Supabase for auth and data, and the WhatsApp Business Cloud API for
-messaging. The LLM is swappable through n8n or any OpenAI-compatible endpoint.
+primitives, Neon Postgres for data, WorkOS AuthKit for sign-in, and the
+WhatsApp Business Cloud API for messaging. The LLM is swappable through n8n or any OpenAI-compatible endpoint.
 
 ---
 
@@ -39,7 +39,7 @@ or top bar (mobile) switches to dark and remembers your choice.
 src/
   app/
     page.tsx                  landing → /home
-    login/page.tsx            sign in (Supabase) + "Explore with sample data"
+    login/page.tsx            sign in (WorkOS email code) + "Explore with sample data"
     onboarding/page.tsx       4-step wizard + "Your assistant is live"
     (app)/
       layout.tsx              sidebar shell, onboarding guard, skeletons
@@ -57,29 +57,41 @@ src/
       whatsapp/health/route.ts    which server variables exist, for the checklist
       assistant/reply/route.ts    one reply endpoint (LLM, then local fallback)
       owner-alerts/route.ts       saves the owner's personal alert number
+      workspace/route.ts          the only way the browser reads/writes data
+      auth/sign-in/route.ts       sends the browser to WorkOS
+      auth/callback/route.ts      turns WorkOS' one-time code into a session
+      auth/sign-out/route.ts      clears the session cookie
+      auth/status/route.ts        "is sign-in configured, am I signed in?"
       cron/reminders/route.ts     daily reminder to tomorrow's customers
       cron/daily-summary/route.ts one evening wrap-up per business
   components/                 app shell, cards, chart, dialogs, UI primitives
   lib/
-    types.ts                  the 6 tables, 1:1 with supabase/schema.sql
+    types.ts                  the 6 tables, 1:1 with db/schema.sql
     sample-data.ts            demo salon + empty workspace
     templates.ts              starter services & FAQs per business type
     assistant.ts              grounded reply engine + optional LLM call
-    repo.ts / store.tsx       one data interface; local now, Supabase when configured
+    repo.ts / store.tsx       one data interface; localStorage or /api/workspace
     analytics.ts              dashboard numbers
     whatsapp.ts               Cloud API helpers (per-business lines)
     whatsapp-server.ts        which line a business sends from
     crypto.ts                 seals a shop's own token (AES-256-GCM)
     cron-auth.ts              Bearer check shared by both cron jobs
-    supabase/                 browser + server clients
-supabase/schema.sql           tables + row-level security
+    db.ts                     the Neon connection (tagged-template SQL)
+    db/queries.ts             every SQL statement, in one place
+    auth.ts                   WorkOS sign-in
+    session.ts                the signed "you are signed in" cookie
+db/schema.sql                 tables (plain Postgres, run once in Neon)
 ```
 
 ### How data flows
 
 Every screen talks to one hook: `useOcto()` from `src/lib/store.tsx`.
-That store calls `src/lib/repo.ts`, which writes to Supabase when keys exist and to
-the browser otherwise. Screens never know the difference.
+That store calls `src/lib/repo.ts`, which writes through `/api/workspace` when a
+database exists and to the browser otherwise. Screens never know the difference.
+
+The browser never touches Postgres: `DATABASE_URL` stays on the server, and
+every query in `src/lib/db/queries.ts` is scoped to the owner in the signed
+cookie. That replaces the row-level security Supabase used to provide.
 
 ---
 
@@ -95,12 +107,18 @@ prints exactly what the live deployment is still missing.
    cp .env.example .env.local
    ```
 
-2. **Supabase** — create a project, run `supabase/schema.sql` in the SQL editor,
-   then add `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` and
-   `SUPABASE_SERVICE_ROLE_KEY`. Row-level security means each business can only
-   read and write its own rows.
+2. **Neon** — create a free project, run `db/schema.sql` in its SQL editor,
+   then add `DATABASE_URL` (the pooled connection string). Neon scales to zero
+   when idle and wakes on the next query; it never asks you to un-pause it and
+   never deletes a project for being quiet.
 
-3. **WhatsApp** — in Meta's app dashboard, add the webhook
+3. **WorkOS** — create a free project, add
+   `https://your-domain/api/auth/callback` under **Redirects**, then set
+   `WORKOS_CLIENT_ID`, `WORKOS_API_KEY`, `NEXT_PUBLIC_APP_URL` and
+   `OCTO_SECRET_KEY` (`npm run secrets` prints one). Sign-in is an email plus a
+   six-digit code, hosted by WorkOS; Octo keeps only a signed cookie.
+
+4. **WhatsApp** — in Meta's app dashboard, add the webhook
    `https://your-domain/api/whatsapp/webhook` with your `WHATSAPP_VERIFY_TOKEN`,
    subscribe to `messages`, and put the phone number id + access token in `.env.local`.
    Then open the app → **Settings → WhatsApp** and paste the same phone number id
@@ -108,7 +126,7 @@ prints exactly what the live deployment is still missing.
    belongs to. `Check with Meta` confirms the id before you connect.
    Step-by-step: [WHATSAPP_SETUP.md](WHATSAPP_SETUP.md).
 
-4. **LLM** — either set `N8N_WEBHOOK_URL` / `LLM_API_URL` (a proxy that accepts
+5. **LLM** — either set `N8N_WEBHOOK_URL` / `LLM_API_URL` (a proxy that accepts
    `{ system, message, history, provider, model }` and returns `{ reply, confident, booking? }`),
    or just set `LLM_API_KEY` plus `LLM_PROVIDER` (`openai`, `groq`, `gemini`,
    `openrouter` or `deepseek`) and optionally `LLM_MODEL` — Octo then calls that
@@ -116,7 +134,7 @@ prints exactly what the live deployment is still missing.
    `{ reply, confident, booking }` JSON. If the provider is slow, down or unset,
    the grounded local engine answers instead, so a customer is never ignored.
 
-5. **Vercel** — push the repo, add the same variables, and deploy. `vercel.json`
+6. **Vercel** — push the repo, add the same variables, and deploy. `vercel.json`
    schedules the reminder job and the evening summary; both refuse to run until
    `CRON_SECRET` is set, because they message real customers.
 
@@ -170,6 +188,7 @@ npm run dev        # local dev server
 npm run build      # production build
 npm run typecheck  # tsc --noEmit
 npm run lint       # eslint
+npm run db:check   # run db/schema.sql + every query on a real Postgres (PGlite)
 npm run smoke      # check a deployed URL (default: production); no login needed
 npm run setup      # "what is still missing?" — a ✓/✖ list for the live deployment
 npm run secrets    # print a ready-to-paste WHATSAPP_VERIFY_TOKEN + CRON_SECRET

@@ -520,8 +520,7 @@ function SignOutButton() {
       disabled={busy}
       onClick={async () => {
         setBusy(true);
-        const { getSupabaseBrowserClient } = await import("@/lib/supabase/client");
-        await getSupabaseBrowserClient()?.auth.signOut();
+        await fetch("/api/auth/sign-out", { method: "POST" }).catch(() => undefined);
         router.push("/login");
         router.refresh();
       }}

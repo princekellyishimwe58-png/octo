@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { AlertTriangle, CheckCircle2, ExternalLink, Loader2 } from "lucide-react";
-import { getSupabaseBrowserClient } from "@/lib/supabase/client";
+import { useOcto } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
 /**
@@ -17,7 +17,9 @@ interface ServerHealth {
   tokenConfigured: boolean;
   verifyTokenConfigured: boolean;
   appSecretConfigured: boolean;
-  adminConfigured?: boolean;
+  databaseConfigured?: boolean;
+  databaseReachable?: boolean | null;
+  schemaReady?: boolean | null;
   phoneNumberId: string | null;
   metaAppId?: string | null;
 }
@@ -42,10 +44,17 @@ export function WhatsAppHealth({
   savedPhoneId: string | null;
   connected: boolean;
 }) {
+  const { workspace } = useOcto();
   const [health, setHealth] = React.useState<ServerHealth | null>(null);
   const [failed, setFailed] = React.useState(false);
-  /** undefined = not checked (demo mode has no database to ask). */
-  const [lastMessageAt, setLastMessageAt] = React.useState<string | null | undefined>(undefined);
+  /** undefined = no messages loaded (demo mode), null = none yet. */
+  const lastMessageAt = React.useMemo(() => {
+    if (!workspace.messages.length) return null;
+    return workspace.messages.reduce(
+      (newest, message) => (message.created_at > newest ? message.created_at : newest),
+      workspace.messages[0].created_at,
+    );
+  }, [workspace.messages]);
 
   React.useEffect(() => {
     let cancelled = false;
@@ -60,19 +69,6 @@ export function WhatsAppHealth({
     return () => {
       cancelled = true;
     };
-  }, []);
-
-  React.useEffect(() => {
-    const supabase = getSupabaseBrowserClient();
-    if (!supabase) return;
-    // Row-level security already limits this to the signed-in owner's messages.
-    supabase
-      .from("messages")
-      .select("created_at")
-      .order("created_at", { ascending: false })
-      .limit(1)
-      .maybeSingle()
-      .then(({ data }) => setLastMessageAt(data?.created_at ?? null));
   }, []);
 
   if (failed) {
@@ -135,10 +131,16 @@ export function WhatsAppHealth({
       note: "If that page says “Account confirmation needed” or “Developer Platform Blocked User Error”, Meta has flagged your developer account. Finish the confirmation it asks for — until then every developers.facebook.com page redirects there.",
     },
     {
-      key: "admin",
-      ok: health.adminConfigured !== false,
-      title: "Database write key on the server",
-      fix: "Add SUPABASE_SERVICE_ROLE_KEY in Vercel (Supabase → Project Settings → API keys → secret), then redeploy — without it incoming messages are dropped.",
+      key: "database",
+      ok: health.databaseConfigured !== false,
+      title: "Database on the server",
+      fix: "Add DATABASE_URL in Vercel (Neon → Connect → the pooled connection string), then redeploy — without it incoming messages are dropped.",
+    },
+    {
+      key: "tables",
+      ok: health.schemaReady !== false,
+      title: "Database tables",
+      fix: "Run db/schema.sql once in the Neon SQL editor (Neon → SQL Editor → paste → Run), then reload this page.",
     },
     {
       key: "connected",

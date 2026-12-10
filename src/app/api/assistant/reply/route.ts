@@ -4,7 +4,8 @@ import {
   askConfiguredModel,
   type AssistantContext,
 } from "@/lib/assistant";
-import { getSupabaseUser, supabaseAuthEnabled } from "@/lib/supabase/server";
+import { authConfigured } from "@/lib/auth";
+import { getOwner } from "@/lib/session";
 
 /**
  * POST /api/assistant/reply
@@ -19,7 +20,7 @@ import { getSupabaseUser, supabaseAuthEnabled } from "@/lib/supabase/server";
  */
 
 export async function POST(request: Request) {
-  if (supabaseAuthEnabled() && !(await getSupabaseUser())) {
+  if (authConfigured() && !(await getOwner())) {
     return NextResponse.json(
       { error: "Sign in to test your assistant." },
       { status: 401 },

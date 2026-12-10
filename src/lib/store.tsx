@@ -13,11 +13,12 @@ import type {
 } from "./types";
 import { createEmptyWorkspace } from "./sample-data";
 import {
-  demoMode,
+  isDemoMode,
   loadWorkspace,
   resetDemoWorkspace,
   saveWorkspace,
   seedDemoWorkspace,
+  UnauthorizedError,
 } from "./repo";
 import { uid } from "./utils";
 
@@ -76,6 +77,8 @@ export function OctoProvider({ children }: { children: React.ReactNode }) {
   const [saving, setSaving] = React.useState(false);
   const [savedAt, setSavedAt] = React.useState<number | null>(null);
   const [error, setError] = React.useState<string | null>(null);
+  /** Learned on the first load: no database means demo data on this device. */
+  const [demo, setDemo] = React.useState(false);
   const dirty = React.useRef(false);
 
   // Initial load: real workspace, or the demo salon on a first visit.
@@ -88,13 +91,19 @@ export function OctoProvider({ children }: { children: React.ReactNode }) {
         // sample salon is one tap away (see `loadSampleData`).
         if (!cancelled) {
           setWorkspace(existing ?? createEmptyWorkspace());
+          setDemo(isDemoMode());
           setReady(true);
         }
-      } catch {
-        if (!cancelled) {
-          setError("We could not load your business. Please refresh.");
-          setReady(true);
+      } catch (err) {
+        if (cancelled) return;
+        // The session expired or the cookie was cleared: go and get a new one
+        // rather than showing an empty dashboard that cannot save.
+        if (err instanceof UnauthorizedError) {
+          window.location.replace("/login");
+          return;
         }
+        setError(err instanceof Error ? err.message : "We could not load your business. Please refresh.");
+        setReady(true);
       }
     })();
     return () => {
@@ -118,6 +127,10 @@ export function OctoProvider({ children }: { children: React.ReactNode }) {
         setSavedAt(Date.now());
         setError(null);
       } catch (err) {
+        if (err instanceof UnauthorizedError) {
+          window.location.replace("/login");
+          return;
+        }
         setError(
           err instanceof Error
             ? err.message
@@ -138,7 +151,7 @@ export function OctoProvider({ children }: { children: React.ReactNode }) {
     ready,
     saving,
     savedAt,
-    demoMode,
+    demoMode: demo,
     error,
 
     updateBusiness: (patch) =>

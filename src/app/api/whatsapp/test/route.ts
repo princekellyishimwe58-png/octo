@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { envWhatsAppLine, sendWhatsAppText, type WhatsAppLine } from "@/lib/whatsapp";
-import { businessForOwner, lineForBusiness } from "@/lib/whatsapp-server";
+import { businessForOwnerId, lineForBusiness } from "@/lib/whatsapp-server";
 import { businessLine } from "@/lib/whatsapp";
-import { getSupabaseUser, supabaseAuthEnabled } from "@/lib/supabase/server";
+import { authConfigured } from "@/lib/auth";
+import { getOwner } from "@/lib/session";
 
 /**
  * POST /api/whatsapp/test
@@ -24,13 +25,13 @@ export async function POST(request: Request) {
 
   let line: WhatsAppLine | null | undefined;
 
-  if (supabaseAuthEnabled()) {
-    const user = await getSupabaseUser();
-    if (!user) {
+  if (authConfigured()) {
+    const owner = await getOwner();
+    if (!owner) {
       return NextResponse.json({ error: "Please sign in again." }, { status: 401 });
     }
     // Prefer the line saved in Settings; fall back to the env line.
-    const business = await businessForOwner(user.id);
+    const business = await businessForOwnerId(owner.id);
     // A saved line wins, including the shop's own token if they brought one.
     line = business?.whatsapp_phone_id ? await lineForBusiness(business) : undefined;
 

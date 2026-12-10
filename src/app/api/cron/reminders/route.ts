@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
-import { getSupabaseAdmin } from "@/lib/supabase/server";
+import { getDb, shortReason } from "@/lib/db";
+import { confirmedBookingsBetween, markReminderSent } from "@/lib/db/queries";
 import { authorizeCron } from "@/lib/cron-auth";
-import { lineForBusiness } from "@/lib/whatsapp-server";
+import { businessByIdId, lineForBusiness } from "@/lib/whatsapp-server";
 import { sendWhatsAppText } from "@/lib/whatsapp";
-import type { Business } from "@/lib/types";
 import { BUSINESS_TIME_ZONE } from "@/lib/utils";
 
 /**
@@ -17,8 +17,8 @@ export async function GET(request: Request) {
   const auth = authorizeCron(request);
   if (!auth.ok) return NextResponse.json({ error: auth.message }, { status: auth.status });
 
-  const supabase = getSupabaseAdmin();
-  if (!supabase) return NextResponse.json({ sent: 0, note: "Supabase not configured" });
+  const db = getDb();
+  if (!db) return NextResponse.json({ sent: 0, note: "DATABASE_URL not configured" });
 
   // "Tomorrow" in the business's own time zone, so a 09:00 appointment is
   // matched on the right calendar day.
@@ -28,19 +28,19 @@ export async function GET(request: Request) {
   const end = new Date(start);
   end.setDate(end.getDate() + 1);
 
-  const { data: bookings } = await supabase
-    .from("bookings")
-    .select("*, businesses(*)")
-    .gte("starts_at", start.toISOString())
-    .lt("starts_at", end.toISOString())
-    .eq("status", "confirmed")
-    .is("reminder_sent_at", null);
+  let bookings;
+  try {
+    bookings = await confirmedBookingsBetween(db, start.toISOString(), end.toISOString());
+  } catch (error) {
+    console.error("Reminders could not read bookings:", shortReason(error));
+    return NextResponse.json({ sent: 0, note: "Could not read bookings" }, { status: 500 });
+  }
 
   let sent = 0;
   let skipped = 0;
 
-  for (const booking of bookings ?? []) {
-    const business = (booking as { businesses?: Business | null }).businesses ?? null;
+  for (const booking of bookings) {
+    const business = await businessByIdId(booking.business_id);
     const line = await lineForBusiness(business);
     if (!line) {
       skipped += 1;
@@ -60,10 +60,7 @@ export async function GET(request: Request) {
     );
     if (result.sent) {
       sent += 1;
-      await supabase
-        .from("bookings")
-        .update({ reminder_sent_at: new Date().toISOString() })
-        .eq("id", booking.id);
+      await markReminderSent(db, booking.id);
     }
   }
 

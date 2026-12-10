@@ -3,9 +3,9 @@
  * npm run secrets
  *
  * Prints the secrets that nobody else can give you — the webhook verify token,
- * the cron secret, and the key that encrypts a shop's own Meta token — already
- * generated. The app secret is the only one Meta hands out (Meta → App settings
- * → Basic → App secret → Show).
+ * the cron secret, and the server key that signs you in and encrypts a shop's
+ * own Meta token — already generated. The app secret is the only one Meta hands
+ * out (Meta → App settings → Basic → App secret → Show).
  *
  * Nothing is written to disk and nothing is sent anywhere: copy the values into
  * Vercel → Settings → Environment Variables, tick Production, Preview and
@@ -23,7 +23,7 @@ const line = "─".repeat(64);
 
 console.log(`
 ${line}
-  Octo — generated secrets (copy both into Vercel)
+  Octo — generated secrets (copy all three into Vercel)
 ${line}
 
   WHATSAPP_VERIFY_TOKEN
@@ -32,7 +32,7 @@ ${line}
   CRON_SECRET
   ${cronSecret}
 
-  OCTO_SECRET_KEY   (only needed for "Use your own Meta app")
+  OCTO_SECRET_KEY   (signs you in; also seals a shop's own Meta token)
   ${secretKey}
 
 ${line}

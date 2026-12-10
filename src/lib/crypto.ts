@@ -14,8 +14,11 @@ import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 
 const KEY_ENV = "OCTO_SECRET_KEY";
 
-/** The 32-byte key, from 64 hex characters or base64. Null when not set. */
-function key(): Buffer | null {
+/**
+ * The 32-byte server key, from 64 hex characters or base64. Null when not set.
+ * Exported so the signed sign-in cookie uses the same key as token sealing.
+ */
+export function key(): Buffer | null {
   const raw = process.env[KEY_ENV]?.trim();
   if (!raw) return null;
 

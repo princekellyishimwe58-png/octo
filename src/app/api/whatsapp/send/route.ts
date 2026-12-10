@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { sendWhatsAppText, type WhatsAppLine } from "@/lib/whatsapp";
 import { lineForOwner } from "@/lib/whatsapp-server";
-import { getSupabaseUser, supabaseAuthEnabled } from "@/lib/supabase/server";
+import { authConfigured } from "@/lib/auth";
+import { getOwner } from "@/lib/session";
 
 /**
  * POST /api/whatsapp/send
@@ -17,12 +18,12 @@ export async function POST(request: Request) {
   // undefined = no business to ask, so the env fallback line is used.
   let line: WhatsAppLine | null | undefined;
 
-  if (supabaseAuthEnabled()) {
-    const user = await getSupabaseUser();
-    if (!user) {
+  if (authConfigured()) {
+    const owner = await getOwner();
+    if (!owner) {
       return NextResponse.json({ error: "Please sign in again." }, { status: 401 });
     }
-    const resolved = await lineForOwner(user.id);
+    const resolved = await lineForOwner(owner.id);
     if (resolved.business && !resolved.business.whatsapp_connected) {
       return NextResponse.json({
         sent: false,

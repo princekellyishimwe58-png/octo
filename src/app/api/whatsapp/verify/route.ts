@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { verifyPhoneNumberId } from "@/lib/whatsapp";
-import { getSupabaseUser, supabaseAuthEnabled } from "@/lib/supabase/server";
+import { authConfigured } from "@/lib/auth";
+import { getOwner } from "@/lib/session";
 
 /**
  * POST /api/whatsapp/verify
@@ -13,7 +14,7 @@ import { getSupabaseUser, supabaseAuthEnabled } from "@/lib/supabase/server";
  * anyone who finds the URL.
  */
 export async function POST(request: Request) {
-  if (supabaseAuthEnabled() && !(await getSupabaseUser())) {
+  if (authConfigured() && !(await getOwner())) {
     return NextResponse.json({ ok: false, message: "Please sign in again." }, { status: 401 });
   }
 

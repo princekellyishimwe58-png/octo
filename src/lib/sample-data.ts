@@ -3,7 +3,7 @@ import { atTime } from "./utils";
 
 /**
  * Realistic demo workspace so the product can be explored before any
- * WhatsApp or Supabase keys exist. Timestamps are relative to "now", so the
+ * WhatsApp keys or database exist. Timestamps are relative to "now", so the
  * dashboard always looks alive when the app is opened.
  *
  * Business: Malaika Hair Studio, a salon in Kilimani, Nairobi.

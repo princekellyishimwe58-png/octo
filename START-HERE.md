@@ -1,10 +1,15 @@
-# START HERE — 5 steps, in order
+# START HERE — 4 steps, in order
 
 Octo is live at <https://octo-black.vercel.app>. The code is finished. What is
-left is five clicks in websites only you can log into.
+left is turning on three things in websites only you can log into.
+
+The app no longer uses Supabase. Supabase puts free projects to sleep after a
+week of quiet, and a sleeping notebook is useless. It now uses **Neon** for the
+database (free, never asks you to wake it up) and **WorkOS** for logging in
+(free, sends the six-digit code by email).
 
 **Read one step at a time.** Do it, then do the "you're done when" check.
-If you get lost, run this and it tells you what is still missing:
+If you get lost, run this and it lists what is still missing:
 
 ```bash
 npm run setup
@@ -12,121 +17,129 @@ npm run setup
 
 ✓ = done, ✖ = still to do. Come back here for each ✖.
 
-> **One thing to know before you start:** the database this app was pointing at
-> has been **deleted**, so today nobody can sign in and no message can be saved.
-> That is Step 0. Nothing else works until it's done, so do it first.
+---
+
+## Step 1 — Make the database (Neon, about 5 min)
+
+Think of the database as the app's notebook. Right now the app has no notebook,
+so nobody can sign in and no message can be saved.
+
+1. Open <https://neon.com> and sign up (Google sign-in is fine).
+2. Click **New Project**. Name it `octo`, pick the region closest to you
+   (Europe (Frankfurt) or AWS Africa (Cape Town) is fine), click **Create**.
+3. When it finishes, a box appears with a long line starting
+   `postgresql://`. That is the address of your notebook. Click **Copy**.
+   - If the box is gone: click **Connect** at the top → copy the
+     **Pooled connection** string.
+4. Open <https://vercel.com> → project **octo** → **Settings** →
+   **Environment Variables**. Click **Add New**:
+   - Name: `DATABASE_URL`
+   - Value: paste the `postgresql://…` line
+   - Tick **Production**, **Preview** and **Development**, then **Save**.
+5. Go back to Neon. In the left menu click **SQL Editor**. Open the file
+   [db/schema.sql](db/schema.sql) from this folder, select **everything**
+   (Ctrl+A), copy it, paste it into the big box, click **Run**.
+   You should see "Success".
+
+**You're done when:** `npm run setup` shows a ✓ next to `DATABASE_URL` and
+`database tables`.
 
 ---
 
-## Step 0 — Make a new database (10 min) ⚠️ do this first
+## Step 2 — Turn on sign-in (WorkOS, about 5 min)
 
-Think of the database as the app's notebook. The old notebook was thrown away,
-so the app has nothing to write in. We make a new one and give the app its
-address.
+You log in with an email and a six-digit code. WorkOS sends that code for you,
+so you never need to buy a website name or set up email sending.
 
-1. Go to <https://supabase.com/dashboard> and sign in.
-2. Click **New project**. Name it `octo`. Pick the region closest to you
-   (Europe (Frankfurt) is fine for Kenya). Save the **database password** it
-   shows you somewhere safe — you won't need it for Octo, but you can't see it
-   again.
-3. Wait ~2 minutes until the project finishes building.
-4. In the left sidebar click **Project Settings** (the gear) → **API**.
-   You need three values from this page. Copy each one:
-   - **Project URL** — looks like `https://abcdefgh.supabase.co`
-   - **anon / public** key — a very long string
-   - **service_role** key — another very long string (click *Reveal* if hidden)
-5. Go to <https://vercel.com> → project **octo** → **Settings** →
-   **Environment Variables**. For each of the three, click **Edit** on the
-   existing name (or **Add New** if it's missing), paste the new value, tick
-   **Production**, **Preview** and **Development**, then **Save**:
-   - `NEXT_PUBLIC_SUPABASE_URL` ← Project URL
-   - `NEXT_PUBLIC_SUPABASE_ANON_KEY` ← anon / public key
-   - `SUPABASE_SERVICE_ROLE_KEY` ← service_role key
-6. Still in Supabase: click **SQL Editor** → **New query**. Open the file
-   [supabase/schema.sql](supabase/schema.sql) from this folder, select
-   **everything** (Ctrl+A), copy it, paste it into the box, click **Run**.
-6b. So the sign-in link comes back to the right place: in Supabase click
-   **Authentication** → **URL Configuration**. Set **Site URL** to
-   `https://octo-black.vercel.app` and add
-   `https://octo-black.vercel.app/**` under **Redirect URLs**. Save.
+1. Open <https://dashboard.workos.com> and sign up. Create a project when it
+   asks (name it `octo`).
+2. On the project page, copy two values from **API Keys**:
+   - **Client ID** — starts with `client_`
+   - **API Key** — starts with `sk_`, click reveal/copy
+3. In WorkOS, open **Redirects** (sometimes under **Authentication →
+   Redirects**) and add this exact line:
 
-7. Back in Vercel: **Deployments** → newest → **⋯** → **Redeploy** → wait
-   ~2 minutes.
+   ```
+   https://octo-black.vercel.app/api/auth/callback
+   ```
 
-**You're done when:** `npm run setup` no longer says the Supabase project does
-not exist, and <https://octo-black.vercel.app/login> lets you create an account.
-
-> Your old login is gone with the old database. Make a new account, then finish
-> the short setup wizard.
-
----
-
-## Step 1 — Give the app its encryption key (5 min)
-
-This key locks up a shop's own WhatsApp password before it is saved. Without it
-the app refuses to save one. Refusing is safer than saving it unlocked.
-
-1. In a terminal in this folder, run:
+   It must match **exactly** — no extra slash at the end.
+4. Still in WorkOS, open **Authentication** and make sure the **Email code**
+   option (also called **Magic Auth**) is switched **on**.
+5. Open a terminal in this folder and run:
 
    ```bash
    npm run secrets
    ```
 
-2. It prints three values. Copy the one under **OCTO_SECRET_KEY**.
-3. Vercel → **octo** → **Settings** → **Environment Variables** → **Add New**.
-   Key `OCTO_SECRET_KEY`, value = what you copied, tick all three boxes, **Save**.
-4. **Deployments** → newest → **⋯** → **Redeploy**.
+   Copy the long value under **OCTO_SECRET_KEY**. This key is what keeps you
+   signed in; without it nobody can log in.
+6. In Vercel → **Settings** → **Environment Variables**, add three more:
 
-**You're done when:** <https://octo-black.vercel.app/api/whatsapp/health> shows
-`"secretKeyConfigured":true`.
+   | Name | Value |
+   | --- | --- |
+   | `WORKOS_CLIENT_ID` | the `client_…` value |
+   | `WORKOS_API_KEY` | the `sk_…` value |
+   | `OCTO_SECRET_KEY` | the long value `npm run secrets` printed |
+   | `NEXT_PUBLIC_APP_URL` | `https://octo-black.vercel.app` |
 
-> Never paste that key into a chat, a file, or a message. Only Vercel.
+   Tick all three boxes (Production, Preview, Development) for each, then
+   **Save**.
+
+7. In Vercel: **Deployments** → newest one → **⋯** → **Redeploy**. Wait about
+   2 minutes.
+
+**You're done when:** `npm run setup` shows ✓ next to `WorkOS client + API key`
+and next to `sign-in is ready`, and <https://octo-black.vercel.app/login> shows
+a **Send me a sign-in code** button. Press it, type your email, and the code
+arrives in a minute or two (check spam).
+
+> Your old login is gone with the old database. This is a new account.
+
+While you are in Vercel you can delete the old `NEXT_PUBLIC_SUPABASE_URL`,
+`NEXT_PUBLIC_SUPABASE_ANON_KEY` and `SUPABASE_SERVICE_ROLE_KEY` variables —
+nothing reads them any more, and deleting them means nobody wonders later.
 
 ---
 
-## Step 2 — Flip the Meta app to Live (2 min + waiting)
+## Step 3 — Flip Meta to Live (2 min)
 
-Right now Meta's app is **Unpublished**. In that mode real customers cannot
-message you at all — Meta drops their messages and nobody ever finds out.
+Until Meta's app is **Live**, real customers' messages are thrown away before
+they reach Octo. You may have done this already — check.
 
-1. Go to <https://developers.facebook.com/apps/1020791123715000/app-settings/basic/>.
-2. At the top, switch **App Mode** from **Development** to **Live**.
-3. Meta will ask for a few things first — usually a **Privacy Policy URL**
-   (`https://octo-black.vercel.app/privacy` is fine), a category, and an icon.
-   Fill them in and confirm.
+1. Open
+   <https://developers.facebook.com/apps/1020791123715000/app-settings/basic/>.
+2. Find **App Mode** at the top and switch **Development** → **Live**.
+   It will ask for a privacy policy URL, a category and an icon; anything
+   reasonable works.
 
-**You're done when:** that page says **Live** at the top.
-
-> While it says Development, only phone numbers you added as testers can
-> message your number. If your phone is a tester you can still do Step 4 today.
+**You're done when:** the page says **Live** (not Development).
 
 ---
 
-## Step 3 — Tell Octo your WhatsApp number (2 min)
+## Step 4 — Connect the number and send one message (2 min)
 
 1. Sign in at <https://octo-black.vercel.app/login>.
-2. Go to **Settings** → **WhatsApp**.
-3. Paste the phone number ID `1433371373195279`, then click **Check with Meta**.
-   It should come back as `+1 555 181 8705`.
+2. Finish the short setup wizard if it appears.
+3. Go to **Settings → WhatsApp**. In the **Phone number ID** box paste:
 
-**You're done when:** Octo says the number is connected.
+   ```
+   1433371373195279
+   ```
 
----
-
-## Step 4 — Send a real message (2 min)
-
-1. From your own phone, WhatsApp **"hi"** to **+1 555 181 8705**.
-2. Count to ten. Open **Conversations** in Octo.
+   Press **Check with Meta**, then **Connect WhatsApp**.
+4. From a different phone, send a WhatsApp message to **+1 555 181 8705**.
+   Count to ten. Open **Conversations** in Octo.
 
 **You're done when:** your message is there and the assistant has replied under
 it.
 
-Nothing there? Vercel → octo → **Logs**, read the newest red line, then re-check
-Step 0 (a wrong database address is the usual cause of silence).
+Nothing there? Vercel → octo → **Logs**, read the newest red line. A wrong
+`DATABASE_URL` and an Unpublished Meta app are the two usual causes of silence.
 
 ---
 
-## Step 5 — Final check (1 min)
+## Step 5 — The check that tells you the truth (1 min)
 
 ```bash
 npm run setup
@@ -141,11 +154,14 @@ set."* For the deeper check, `npm run smoke` should end in **PASS**.
 
 | What you see | What it means | Fix |
 | --- | --- | --- |
-| `npm run setup` says *Supabase project … does not exist* | The database address in Vercel points at a deleted project | Step 0 |
-| Sign-in email never arrives | Supabase's built-in email sender is slow or limited | Supabase → **Authentication** → **URL Configuration** (see Step 0, part 6b), then check spam; for real use, add your own email sender under **Authentication** → **Emails** |
-| `npm run setup` says *App secret MISSING* | Meta's app password isn't in Vercel | Meta → App settings → Basic → **App secret** → Show → add as `WHATSAPP_APP_SECRET` → redeploy |
-| Settings says *Storing a token needs OCTO_SECRET_KEY* | Step 1 not done | Step 1 |
-| Settings says the table is missing | The SQL in Step 0 wasn't run | Step 0, part 6 |
-| Customers message, nothing appears | App still Unpublished, or webhook not subscribed to **messages** | Step 2, then Meta → WhatsApp → Configuration → Webhook → tick `messages` |
+| `npm run setup` says *DATABASE_URL* ✖ | Vercel has no database address | Step 1, part 4 |
+| `npm run setup` says the database *could not be reached* | The connection string is wrong or was reset | Neon → **Connect** → copy the **pooled** string again, replace `DATABASE_URL`, redeploy |
+| `npm run setup` says *database tables* ✖ | The SQL was never run | Step 1, part 5 |
+| Login says *Sign-in isn't switched on* | The WorkOS values are missing in Vercel | Step 2, part 6 |
+| WorkOS says *redirect_uri mismatch* | The address in WorkOS is not exactly right | Step 2, part 3 — copy it from the error, it must end `/api/auth/callback` |
+| The code email never arrives | WorkOS blocked the address, or you typed it wrong | Try again, check spam, and look at WorkOS → **Events** for the attempt |
+| `npm run setup` says *App secret* ✖ | Meta's app password isn't in Vercel | Meta → App settings → Basic → **App secret** → Show → add as `WHATSAPP_APP_SECRET` → redeploy |
+| Settings says *Run db/schema.sql* | The SQL in Step 1 wasn't run | Step 1, part 5 |
+| Customers message, nothing appears | App still Unpublished, or webhook not subscribed to **messages** | Step 3, then Meta → WhatsApp → Configuration → Webhook → tick `messages` |
 
 Longer, older notes: [WHATSAPP_SETUP.md](WHATSAPP_SETUP.md).

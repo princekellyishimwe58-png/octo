@@ -38,6 +38,9 @@ yarn-error.log*
 # vercel
 .vercel
 
+# neon cli project link (ids only, no credentials)
+.neon
+
 # typescript
 *.tsbuildinfo
 next-env.d.ts

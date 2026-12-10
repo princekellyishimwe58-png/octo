@@ -1,5 +1,8 @@
 import { NextResponse } from "next/server";
-import { getSupabaseAdmin, getSupabaseUser, supabaseAuthEnabled } from "@/lib/supabase/server";
+import { authConfigured } from "@/lib/auth";
+import { getOwner } from "@/lib/session";
+import { databaseConfigured, getDb, isMissingTable } from "@/lib/db";
+import { setOwnerPhone } from "@/lib/db/queries";
 
 /**
  * POST /api/owner-alerts
@@ -9,11 +12,10 @@ import { getSupabaseAdmin, getSupabaseUser, supabaseAuthEnabled } from "@/lib/su
  *
  * It lives in its own endpoint instead of the workspace autosave so that a
  * database created before `notify_phone` existed keeps saving every other
- * change normally. The response tells the owner the one-line migration when
- * the column is missing.
+ * change normally, and so the number is never saved for the wrong business.
  */
 
-const MIGRATION = "alter table public.businesses add column if not exists notify_phone text;";
+const MIGRATION = "alter table businesses add column if not exists notify_phone text;";
 
 export async function POST(request: Request) {
   let body: { phone?: string | null };
@@ -33,36 +35,42 @@ export async function POST(request: Request) {
   }
 
   // Demo build: the browser keeps the number in localStorage.
-  if (!supabaseAuthEnabled()) {
+  if (!authConfigured() || !databaseConfigured()) {
     return NextResponse.json({ ok: true, phone, demo: true });
   }
 
-  const user = await getSupabaseUser();
-  if (!user) {
+  const owner = await getOwner();
+  if (!owner) {
     return NextResponse.json({ ok: false, message: "Please sign in again." }, { status: 401 });
   }
 
-  const supabase = getSupabaseAdmin();
-  if (!supabase) {
+  const db = getDb();
+  if (!db) {
     return NextResponse.json(
-      { ok: false, message: "The server has no database key (SUPABASE_SERVICE_ROLE_KEY)." },
+      { ok: false, message: "The server has no database configured (DATABASE_URL)." },
       { status: 503 },
     );
   }
 
-  // Scoped to the signed-in owner, so nobody can write to another business.
-  const { error } = await supabase
-    .from("businesses")
-    .update({ notify_phone: phone })
-    .eq("owner_id", user.id);
-
-  if (error) {
-    console.error("Could not save the alert number", error.message);
-    if (/notify_phone|column .* does not exist/i.test(error.message)) {
+  try {
+    // Scoped to the signed-in owner, so nobody can write to another business.
+    await setOwnerPhone(db, owner.id, phone);
+  } catch (error) {
+    console.error("Could not save the alert number:", error);
+    if (isMissingTable(error)) {
       return NextResponse.json(
         {
           ok: false,
-          message: `Your database is missing one column. Run this once in Supabase → SQL Editor, then press Save again:\n${MIGRATION}`,
+          message: "The database has no tables yet. Run db/schema.sql in the Neon SQL editor, then press Save again.",
+        },
+        { status: 409 },
+      );
+    }
+    if (/notify_phone|column .* does not exist/i.test(String(error))) {
+      return NextResponse.json(
+        {
+          ok: false,
+          message: `Your database is missing one column. Run this once in Neon → SQL Editor, then press Save again:\n${MIGRATION}`,
         },
         { status: 409 },
       );

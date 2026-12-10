@@ -1,14 +1,17 @@
 import { NextResponse } from "next/server";
 import { canStoreSecrets, sealSecret } from "@/lib/crypto";
-import { getSupabaseAdmin, getSupabaseUser, supabaseAuthEnabled } from "@/lib/supabase/server";
-import { businessForOwner } from "@/lib/whatsapp-server";
+import { authConfigured } from "@/lib/auth";
+import { getOwner } from "@/lib/session";
+import { databaseConfigured, getDb, isMissingTable, type Sql } from "@/lib/db";
+import { businessForOwner, deleteSealedToken, getSealedToken, putSealedToken } from "@/lib/db/queries";
+import type { Business } from "@/lib/types";
 
 /**
  * /api/whatsapp/credentials
  *
  * A shop that brings its own Meta app needs its own access token. The browser
  * sends it once; the server checks it against Meta, seals it with AES-256-GCM
- * and stores only the ciphertext in a table no browser can read.
+ * and stores only the ciphertext.
  *
  * The token itself is never echoed back — GET only reports whether one exists —
  * so a stolen session cannot harvest a customer's Meta credentials.
@@ -19,61 +22,62 @@ import { businessForOwner } from "@/lib/whatsapp-server";
 
 const GRAPH_VERSION = process.env.WHATSAPP_GRAPH_VERSION ?? "v21.0";
 
-async function ownerBusiness() {
-  if (!supabaseAuthEnabled()) {
+type OwnerBusiness =
+  | { error: NextResponse; business?: undefined; db?: undefined }
+  | { error?: undefined; business: Business; db: Sql };
+
+async function ownerBusiness(): Promise<OwnerBusiness> {
+  if (!authConfigured()) {
     return { error: NextResponse.json({ error: "Sign-in is not configured." }, { status: 400 }) };
   }
-  const user = await getSupabaseUser();
-  if (!user) {
+  const owner = await getOwner();
+  if (!owner) {
     return { error: NextResponse.json({ error: "Please sign in again." }, { status: 401 }) };
   }
-  const business = await businessForOwner(user.id);
+  const db = getDb();
+  if (!db) {
+    return { error: NextResponse.json({ error: "The server has no database configured." }, { status: 503 }) };
+  }
+  const business = await businessForOwner(db, owner.id);
   if (!business) {
     return { error: NextResponse.json({ error: "No business found for this account." }, { status: 404 }) };
   }
-  return { business };
+  return { business, db };
 }
 
 export async function GET() {
   // A demo install has no accounts and no database, so there is nothing to
   // report and nothing worth logging as an error — answer plainly.
-  if (!supabaseAuthEnabled() || !getSupabaseAdmin()) {
+  if (!authConfigured() || !databaseConfigured()) {
     return NextResponse.json({ available: false, hasOwnToken: false, canStore: canStoreSecrets() });
   }
 
-  const { error, business } = await ownerBusiness();
-  if (error) return error;
+  const resolved = await ownerBusiness();
+  if (resolved.error) return resolved.error;
 
-  const supabase = getSupabaseAdmin();
-  if (!supabase) return NextResponse.json({ hasOwnToken: false, canStore: false });
-
-  const { data, error: readError } = await supabase
-    .from("whatsapp_credentials")
-    .select("business_id")
-    .eq("business_id", business!.id)
-    .maybeSingle();
-
-  if (readError && !/does not exist|schema cache/i.test(readError.message)) {
-    console.warn("Could not read the credentials table:", readError.message);
+  let hasOwnToken = false;
+  let tableReady = true;
+  try {
+    hasOwnToken = Boolean(await getSealedToken(resolved.db!, resolved.business!.id));
+  } catch (error) {
+    if (isMissingTable(error)) tableReady = false;
+    else console.warn("Could not read the credentials table:", error);
   }
 
   return NextResponse.json({
     available: true,
-    hasOwnToken: Boolean(data),
+    hasOwnToken,
     canStore: canStoreSecrets(),
     // Kept in the response so the UI can explain a 400 honestly.
-    tableReady: !readError,
+    tableReady,
   });
 }
 
 export async function POST(request: Request) {
-  const { error, business } = await ownerBusiness();
-  if (error) return error;
+  const resolved = await ownerBusiness();
+  if (resolved.error) return resolved.error;
+  const { business, db } = resolved;
 
-  const supabase = getSupabaseAdmin();
-  if (!supabase) {
-    return NextResponse.json({ ok: false, message: "The server has no database key." }, { status: 503 });
-  }
   if (!canStoreSecrets()) {
     return NextResponse.json(
       {
@@ -139,23 +143,15 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: false, message: "Could not encrypt the token." }, { status: 500 });
   }
 
-  const { error: saveError } = await supabase.from("whatsapp_credentials").upsert(
-    {
-      business_id: business!.id,
-      token_cipher: sealed,
-      updated_at: new Date().toISOString(),
-    },
-    { onConflict: "business_id" },
-  );
-
-  if (saveError) {
-    const migration = /does not exist|schema cache/i.test(saveError.message);
-    console.error("Could not save a shop's own token", saveError.message);
+  try {
+    await putSealedToken(db!, business!.id, sealed);
+  } catch (error) {
+    console.error("Could not save a shop's own token:", error);
     return NextResponse.json(
       {
         ok: false,
-        message: migration
-          ? "Run the whatsapp_credentials part of supabase/schema.sql in Supabase, then try again."
+        message: isMissingTable(error)
+          ? "The database has no whatsapp_credentials table yet. Run db/schema.sql in the Neon SQL editor, then try again."
           : "Couldn't save the token. Try again.",
       },
       { status: 500 },
@@ -166,21 +162,13 @@ export async function POST(request: Request) {
 }
 
 export async function DELETE() {
-  const { error, business } = await ownerBusiness();
-  if (error) return error;
+  const resolved = await ownerBusiness();
+  if (resolved.error) return resolved.error;
 
-  const supabase = getSupabaseAdmin();
-  if (!supabase) {
-    return NextResponse.json({ ok: false, message: "The server has no database key." }, { status: 503 });
-  }
-
-  const { error: deleteError } = await supabase
-    .from("whatsapp_credentials")
-    .delete()
-    .eq("business_id", business!.id);
-
-  if (deleteError) {
-    console.error("Could not remove a shop's own token", deleteError.message);
+  try {
+    await deleteSealedToken(resolved.db!, resolved.business!.id);
+  } catch (error) {
+    console.error("Could not remove a shop's own token:", error);
     return NextResponse.json({ ok: false, message: "Couldn't remove it. Try again." }, { status: 500 });
   }
 

@@ -2,31 +2,83 @@
 
 import type { Workspace } from "./types";
 import { createSampleWorkspace } from "./sample-data";
-import { getSupabaseBrowserClient, supabaseConfigured } from "./supabase/client";
-import {
-  loadSupabaseWorkspace,
-  saveSupabaseWorkspace,
-} from "./supabase/workspace";
 
 /**
  * One place that decides where data lives.
  *
- *  - With Supabase keys: Postgres + row-level security, per signed-in owner.
- *  - Without keys: the browser's localStorage, seeded with the demo salon, so
- *    the whole product is usable before any accounts are created.
+ *  - With a database: the server, through /api/workspace. The browser never
+ *    holds DATABASE_URL and never talks to Postgres, so every query is scoped
+ *    to the signed-in owner by the server.
+ *  - Without one (demo): the browser's localStorage, seeded with the demo
+ *    salon, so the whole product can be reviewed before anything is connected.
  */
 
 const LOCAL_KEY = "octo.workspace.v1";
 
-export const demoMode = !supabaseConfigured;
+/** Thrown when the server says the session is gone, so the UI can re-sign-in. */
+export class UnauthorizedError extends Error {
+  constructor(message = "Please sign in again.") {
+    super(message);
+    this.name = "UnauthorizedError";
+  }
+}
+
+/** Set by the last load: whether this deployment has a database at all. */
+let demo = true;
+
+export function isDemoMode(): boolean {
+  return demo;
+}
+
+async function errorMessage(response: Response, fallback: string): Promise<string> {
+  const data = (await response.json().catch(() => ({}))) as { error?: string };
+  return data.error ?? fallback;
+}
 
 export async function loadWorkspace(): Promise<Workspace | null> {
-  const supabase = getSupabaseBrowserClient();
-  if (supabase) {
-    const { workspace } = await loadSupabaseWorkspace(supabase);
-    return workspace;
+  let response: Response;
+  try {
+    response = await fetch("/api/workspace", { cache: "no-store" });
+  } catch {
+    throw new Error("We could not reach the server. Please check your connection.");
   }
 
+  if (response.status === 401) throw new UnauthorizedError();
+  if (!response.ok) {
+    throw new Error(await errorMessage(response, "We could not load your business."));
+  }
+
+  const data = (await response.json()) as { demo: boolean; workspace: Workspace | null };
+  demo = data.demo;
+
+  if (data.demo) return readLocal();
+  return data.workspace;
+}
+
+export async function saveWorkspace(workspace: Workspace): Promise<void> {
+  if (demo) {
+    writeLocal(workspace);
+    return;
+  }
+
+  let response: Response;
+  try {
+    response = await fetch("/api/workspace", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ workspace }),
+    });
+  } catch {
+    throw new Error("We could not reach the server. Your changes are still here.");
+  }
+
+  if (response.status === 401) throw new UnauthorizedError();
+  if (!response.ok) {
+    throw new Error(await errorMessage(response, "We could not save your changes."));
+  }
+}
+
+function readLocal(): Workspace | null {
   try {
     const raw = window.localStorage.getItem(LOCAL_KEY);
     if (raw) return JSON.parse(raw) as Workspace;
@@ -36,14 +88,7 @@ export async function loadWorkspace(): Promise<Workspace | null> {
   return null;
 }
 
-export async function saveWorkspace(workspace: Workspace): Promise<void> {
-  const supabase = getSupabaseBrowserClient();
-  if (supabase) {
-    const { error } = await saveSupabaseWorkspace(supabase, workspace);
-    if (error) throw new Error(error);
-    return;
-  }
-
+function writeLocal(workspace: Workspace) {
   try {
     window.localStorage.setItem(LOCAL_KEY, JSON.stringify(workspace));
   } catch {
@@ -54,14 +99,18 @@ export async function saveWorkspace(workspace: Workspace): Promise<void> {
 /** Seed the demo salon on first run. */
 export async function seedDemoWorkspace(): Promise<Workspace> {
   const workspace = createSampleWorkspace();
-  await saveWorkspace(workspace);
+  writeLocal(workspace);
   return workspace;
 }
 
 /** Wipe local edits and start the demo again (Settings → Reset sample data). */
 export async function resetDemoWorkspace(): Promise<Workspace> {
-  window.localStorage.removeItem(LOCAL_KEY);
+  try {
+    window.localStorage.removeItem(LOCAL_KEY);
+  } catch {
+    // Nothing to clear.
+  }
   const workspace = createSampleWorkspace();
-  await saveWorkspace(workspace);
+  writeLocal(workspace);
   return workspace;
 }

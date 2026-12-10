@@ -2,7 +2,7 @@
 /**
  * npm run setup [-- <url>]
  *
- * The one thing to run when WhatsApp "doesn't work": it asks the deployed app
+ * The one thing to run when something "doesn't work": it asks the deployed app
  * what it has, and prints a short list of what is still missing and who has to
  * do it. No login, no message, nothing secret — the health endpoint only ever
  * answers yes/no.
@@ -24,7 +24,7 @@ let missing = 0;
 
 function row(done, name, detail) {
   if (!done) missing += 1;
-  console.log(`  ${done ? ok : bad} ${name.padEnd(28)} ${detail}`);
+  console.log(`  ${done ? ok : bad} ${name.padEnd(26)} ${detail}`);
 }
 
 function section(title) {
@@ -50,43 +50,58 @@ try {
   process.exit(1);
 }
 
-section("Step 1 — the server (Vercel)");
+// ---------------------------------------------------------------- the database
+section("Step 1 — the database (Neon)");
+if (!data.databaseConfigured) {
+  row(false, "DATABASE_URL", "Neon → Connect → copy the pooled connection string");
+  console.log(`\n  \x1b[1mThis one comes first.\x1b[0m Without a database nothing is saved and nobody`);
+  console.log(`  can sign in. Follow Step 1 in START-HERE.md, then run this again.\n`);
+} else if (data.databaseReachable === false) {
+  row(
+    false,
+    "Neon database",
+    `${data.databaseHost ?? "the host"} could not be reached${data.credentialsTableDetail ? ` (${data.credentialsTableDetail})` : ""}`,
+  );
+  console.log(`\n  The connection string in Vercel does not work. Copy it again from`);
+  console.log(`  Neon → Connect (the "Pooled connection" one) and redeploy.\n`);
+} else if (data.databaseReachable === null) {
+  console.log(`  ${dim("? cannot tell — deploy the newest code, then run this again")}`);
+} else {
+  row(true, "DATABASE_URL", data.databaseHost ?? "set");
+  if (data.schemaReady === false) {
+    row(false, "database tables", "run db/schema.sql in the Neon SQL editor");
+  } else if (data.schemaReady === null) {
+    console.log(`  ${dim("? database tables             not reported")}`);
+  } else {
+    row(true, "database tables", "created");
+  }
+  if (data.credentialsTableReady === false) {
+    row(false, "whatsapp_credentials", "run db/schema.sql in the Neon SQL editor");
+  }
+}
+
+// ------------------------------------------------------------------- the server
+section("Step 2 — the server (Vercel)");
 row(data.tokenConfigured, "WhatsApp access token", "WHATSAPP_ACCESS_TOKEN");
 row(data.phoneNumberId, "Phone number ID", data.phoneNumberId ?? "WHATSAPP_PHONE_NUMBER_ID");
 row(data.verifyTokenConfigured, "Webhook verify token", "WHATSAPP_VERIFY_TOKEN");
 row(data.appSecretConfigured, "App secret", "WHATSAPP_APP_SECRET");
-row(data.adminConfigured, "Supabase service key", "SUPABASE_SERVICE_ROLE_KEY");
-row(data.authConfigured, "Supabase URL + anon key", "NEXT_PUBLIC_SUPABASE_URL, ..._ANON_KEY");
 row(
   data.secretKeyConfigured,
-  "Token-encryption key",
-  data.secretKeyConfigured ? "OCTO_SECRET_KEY" : "OCTO_SECRET_KEY — run: npm run secrets",
+  "Server key",
+  data.secretKeyConfigured
+    ? "OCTO_SECRET_KEY (signs you in, seals shop tokens)"
+    : "OCTO_SECRET_KEY — run: npm run secrets",
 );
 
-section("Step 2 — the database (Supabase)");
-const detail = data.credentialsTableDetail ?? "";
-// A host that does not resolve is not a missing table: the whole project is
-// gone, so nothing at all can be saved until a new one is wired in.
-const unreachable = /ENOTFOUND|unreachable/i.test(detail);
-
-if (unreachable) {
-  row(
-    false,
-    "Supabase project",
-    `${data.supabaseHost ?? "the project host"} does not exist (${detail.replace(/^unreachable: /, "")})`,
-  );
-  console.log(`\n  \x1b[1mThis one comes first.\x1b[0m The database project the app points at has been`);
-  console.log(`  deleted or renamed, so sign-in, saving and incoming messages all fail.`);
-  console.log(`  Follow Step 0 in START-HERE.md, then run this again.\n`);
-} else if (data.credentialsTableReady === true) {
-  row(true, "whatsapp_credentials table", "created");
-} else if (data.credentialsTableReady === false) {
-  row(false, "whatsapp_credentials table", "run the whatsapp_credentials block in schema.sql");
-} else if (data.credentialsTableReady === null) {
-  const why = data.credentialsTableDetail ? ` (${data.credentialsTableDetail})` : "";
-  console.log(`  ${dim(`? whatsapp_credentials table     cannot tell${why} — check Vercel logs`)}`);
-} else {
-  console.log(`  ${dim("? whatsapp_credentials table     not reported — deploy the newest code")}`);
+// ------------------------------------------------------------------- sign-in
+section("Step 3 — sign-in (WorkOS)");
+row(data.workosConfigured, "WorkOS client + API key", "WORKOS_CLIENT_ID, WORKOS_API_KEY");
+if (data.authConfigured) {
+  console.log(`  ${ok} ${"sign-in is ready".padEnd(26)} ${data.signInCallback}`);
+  console.log(`  ${dim(`   That exact URL must be in WorkOS → Redirects.`)}`);
+} else if (data.workosConfigured) {
+  console.log(`  ${dim("? the WorkOS keys are set but the server key is missing, so no cookie can be signed")}`);
 }
 
 if (missing === 0) {

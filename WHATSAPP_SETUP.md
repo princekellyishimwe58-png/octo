@@ -206,14 +206,14 @@ a separate, personal number.
 **Checkpoint:** a green line says *"Saved. Alerts will come from your business
 line to this number."*
 
-If it says the database is missing a column, run this once in Supabase → **SQL
+If it says the database is missing a column, run this once in Neon → **SQL
 Editor**, then press **Save number** again:
 
 ```sql
 alter table public.businesses add column if not exists notify_phone text;
 ```
 
-New installs get the column from `supabase/schema.sql` automatically. Until you
+New installs get the column from `db/schema.sql` automatically. Until you
 run it, everything else keeps saving normally — only the alert number waits.
 
 What each switch sends:
@@ -282,7 +282,7 @@ the lines the webhook prints. They are deliberately explicit:
 
 One more case that isn't a webhook log: if **Settings** shows a red bar saying
 `column "whatsapp_phone_id" does not exist`, your database was created before
-that column existed. Run this once in Supabase → SQL Editor:
+that column existed. Run this once in Neon → SQL Editor:
 
 ```sql
 alter table public.businesses
@@ -298,9 +298,9 @@ Then press **Connect WhatsApp** again.
 By default every shop sends through the operator's Meta app and token. A larger
 customer may insist on their own. Then:
 
-1. Run the `whatsapp_credentials` block at the end of `supabase/schema.sql` in
-   Supabase → SQL Editor. That table has row-level security on and **no
-   policies**, so no browser can read it — only the server's service role can.
+1. Run `db/schema.sql` in Neon → SQL Editor (it creates the
+   `whatsapp_credentials` table too, and is safe to run twice). Only the server
+   can read that table — the browser has no database access at all.
 2. Generate a storage key once: `npm run secrets` prints `OCTO_SECRET_KEY`.
    Add it in Vercel and redeploy. Without it nothing is stored, on purpose: a
    token is never written in clear text.

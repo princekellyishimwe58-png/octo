@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
-import { getSupabaseAdmin } from "@/lib/supabase/server";
+import { getDb, shortReason } from "@/lib/db";
+import { countsFor, summaryBusinesses } from "@/lib/db/queries";
 import { authorizeCron } from "@/lib/cron-auth";
 import { lineForBusiness } from "@/lib/whatsapp-server";
 import { sendWhatsAppText } from "@/lib/whatsapp";
-import type { Business } from "@/lib/types";
 import { BUSINESS_TIME_ZONE } from "@/lib/utils";
 
 /**
@@ -29,25 +29,23 @@ export async function GET(request: Request) {
   const auth = authorizeCron(request);
   if (!auth.ok) return NextResponse.json({ error: auth.message }, { status: auth.status });
 
-  const supabase = getSupabaseAdmin();
-  if (!supabase) return NextResponse.json({ sent: 0, note: "Supabase not configured" });
+  const db = getDb();
+  if (!db) return NextResponse.json({ sent: 0, note: "DATABASE_URL not configured" });
 
-  const { data: businesses, error } = await supabase
-    .from("businesses")
-    .select("*")
-    .eq("notify_daily_summary", true)
-    .not("notify_phone", "is", null);
-
-  if (error) {
-    // The column only exists after the one-line migration; say so plainly.
-    console.error("Daily summary could not load businesses", error.message);
+  let businesses;
+  try {
+    businesses = await summaryBusinesses(db);
+  } catch (error) {
+    console.error("Daily summary could not load businesses:", shortReason(error));
     return NextResponse.json(
-      { sent: 0, note: "Could not read notify_phone. See the migration in WHATSAPP_SETUP.md." },
+      { sent: 0, note: "Could not read businesses. Has db/schema.sql been run?" },
       { status: 500 },
     );
   }
 
   const { start, end } = todayInKenya();
+  const from = start.toISOString();
+  const to = end.toISOString();
   const dayLabel = start.toLocaleDateString("en-GB", {
     weekday: "long",
     day: "numeric",
@@ -58,52 +56,21 @@ export async function GET(request: Request) {
   let sent = 0;
   let skipped = 0;
 
-  for (const business of (businesses ?? []) as Business[]) {
+  for (const business of businesses) {
     const line = await lineForBusiness(business);
     if (!line) {
       skipped += 1;
       continue;
     }
 
-    const [bookings, confirmed, messages, waiting] = await Promise.all([
-      supabase
-        .from("bookings")
-        .select("id", { count: "exact", head: true })
-        .eq("business_id", business.id)
-        .gte("starts_at", start.toISOString())
-        .lt("starts_at", end.toISOString()),
-      supabase
-        .from("bookings")
-        .select("id", { count: "exact", head: true })
-        .eq("business_id", business.id)
-        .eq("status", "confirmed")
-        .gte("starts_at", start.toISOString())
-        .lt("starts_at", end.toISOString()),
-      supabase
-        .from("messages")
-        .select("id", { count: "exact", head: true })
-        .eq("business_id", business.id)
-        .eq("author", "customer")
-        .gte("created_at", start.toISOString())
-        .lt("created_at", end.toISOString()),
-      supabase
-        .from("conversations")
-        .select("id", { count: "exact", head: true })
-        .eq("business_id", business.id)
-        .eq("needs_attention", true),
-    ]);
-
-    const bookingCount = bookings.count ?? 0;
-    const confirmedCount = confirmed.count ?? 0;
-    const messageCount = messages.count ?? 0;
-    const waitingCount = waiting.count ?? 0;
+    const counts = await countsFor(db, business.id, from, to);
 
     const body =
       `Octo daily wrap for ${business.name} — ${dayLabel}\n` +
-      `• Bookings today: ${bookingCount} (${confirmedCount} confirmed)\n` +
-      `• Customer messages: ${messageCount}\n` +
-      `• Waiting for you: ${waitingCount}` +
-      (waitingCount > 0 ? "\nOpen Conversations to take them over." : "");
+      `• Bookings today: ${counts.bookings} (${counts.confirmed} confirmed)\n` +
+      `• Customer messages: ${counts.messages}\n` +
+      `• Waiting for you: ${counts.waiting}` +
+      (counts.waiting > 0 ? "\nOpen Conversations to take them over." : "");
 
     const result = await sendWhatsAppText(business.notify_phone ?? "", body, line);
     if (result.sent) sent += 1;
