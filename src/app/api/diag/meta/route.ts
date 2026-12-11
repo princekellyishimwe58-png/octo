@@ -95,7 +95,11 @@ export async function GET(request: Request) {
   // 5. Is the webhook actually subscribed? An unpublished or unsubscribed app
   //    looks perfectly configured and silently receives nothing.
   const appId = process.env.WHATSAPP_APP_ID ?? "1020791123715000";
-  out.appSubscriptions = await graph(`${appId}/subscriptions`, token);
+  const appSecret = process.env.WHATSAPP_APP_SECRET?.trim();
+  // Reading an app's webhook config needs an app access token, not a user token.
+  out.appSubscriptions = appSecret
+    ? await graph(`${appId}/subscriptions`, `${appId}|${appSecret}`)
+    : { skipped: "no app secret" };
 
   // 6. Exercise the shipped activation + send helpers against real Meta, so
   //    the code the app runs is what gets tested — not a hand-written curl.
