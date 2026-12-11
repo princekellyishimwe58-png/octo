@@ -92,7 +92,12 @@ export async function GET(request: Request) {
     out.fieldProbes = probes;
   }
 
-  // 5. Exercise the shipped activation + send helpers against real Meta, so
+  // 5. Is the webhook actually subscribed? An unpublished or unsubscribed app
+  //    looks perfectly configured and silently receives nothing.
+  const appId = process.env.WHATSAPP_APP_ID ?? "1020791123715000";
+  out.appSubscriptions = await graph(`${appId}/subscriptions`, token);
+
+  // 6. Exercise the shipped activation + send helpers against real Meta, so
   //    the code the app runs is what gets tested — not a hand-written curl.
   const registerPin = new URL(request.url).searchParams.get("register");
   if (id && registerPin) {

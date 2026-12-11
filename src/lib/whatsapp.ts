@@ -385,6 +385,13 @@ export async function registerPhoneNumber(
         message: "This number was deleted very recently. Wait five minutes, then try again.",
       };
     }
+    if (code === 10 || /does not have permission for this action/i.test(detail)) {
+      return {
+        ok: false,
+        message:
+          "Meta won't let this app switch that number on. Numbers Meta hands out for testing (+1 555…) are managed by Meta and can never carry your customers. Add your own number in Meta → WhatsApp → Phone numbers, verify the SMS code, and paste its ID here.",
+      };
+    }
     if (code === 100 && /not available for smb|coexistence/i.test(detail)) {
       return {
         ok: false,
