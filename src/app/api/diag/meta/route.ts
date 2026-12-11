@@ -32,28 +32,25 @@ export async function GET(request: Request) {
     graphVersion: VERSION,
   };
 
-  // 1. Who is this token, and which assets can it reach?
-  out.debugToken = await graph(`debug_token?input_token=${encodeURIComponent(token)}`, token);
   out.me = await graph("me?fields=id,name", token);
+  out.meBusinesses = await graph("me/businesses?fields=id,name,verification_status&limit=50", token);
+  out.ownedWabas = await graph(
+    "me/owned_whatsapp_business_accounts?fields=id,name,account_review_status,currency,timezone_id&limit=50",
+    token,
+  );
+  out.clientWabas = await graph(
+    "me/client_whatsapp_business_accounts?fields=id,name,account_review_status&limit=50",
+    token,
+  );
 
-  // 2. The number configured in env, in full.
-  const id = process.env.WHATSAPP_PHONE_NUMBER_ID;
-  if (id) {
-    out.phone = await graph(
-      `${id}?fields=id,display_phone_number,verified_name,platform_type,code_verification_status,name_status,quality_rating,account_mode,is_official_business_account,throughput`,
-      token,
-    );
-  }
-
-  // 3. Every number on every WABA the token can see.
-  const debug = out.debugToken as { body?: { data?: { granular_scopes?: { scope?: string; target_ids?: string[] }[] } } };
+  // Put every number we can reach in one list: env line + every WABA visible.
   const wabaIds = new Set<string>();
-  for (const scope of debug.body?.data?.granular_scopes ?? []) {
-    if (scope.scope?.startsWith("whatsapp_business")) {
-      for (const target of scope.target_ids ?? []) wabaIds.add(target);
-    }
-  }
-  out.wabaIds = [...wabaIds];
+  const collect = (result: unknown) => {
+    const rows = (result as { body?: { data?: { id?: string }[] } })?.body?.data ?? [];
+    for (const row of rows) if (row.id) wabaIds.add(row.id);
+  };
+  collect(out.ownedWabas);
+  collect(out.clientWabas);
 
   const numbers: unknown[] = [];
   for (const waba of wabaIds) {
@@ -65,26 +62,8 @@ export async function GET(request: Request) {
       ),
     });
   }
+  out.wabaIds = [...wabaIds];
   out.numbers = numbers;
-
-  // 4. Can this line actually send right now? Meta's own wording, verbatim.
-  if (id) {
-    const response = await fetch(`https://graph.facebook.com/${VERSION}/${id}/messages`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        messaging_product: "whatsapp",
-        recipient_type: "individual",
-        to: "254110724035",
-        type: "text",
-        text: { preview_url: false, body: "Octo diagnostic send (ignore)" },
-      }),
-    });
-    out.sendProbe = {
-      status: response.status,
-      body: await response.json().catch(() => ({})),
-    };
-  }
 
   return NextResponse.json(out, { headers: { "Cache-Control": "no-store" } });
 }
