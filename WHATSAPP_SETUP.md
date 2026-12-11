@@ -157,19 +157,40 @@ This is the part that used to need a manual SQL edit. It no longer does: the
 webhook looks up a business by the Meta phone number ID, and until that ID is
 saved the webhook has no idea which business a message belongs to.
 
+First, a warning that saves hours: **Meta's free test number (+1 555-…) can
+never carry your customers.** Meta manages it, our app is not permitted to
+switch it on, and it is not your business line. It is fine for a demo, useless
+for go-live. Use the shop's own number.
+
 1. Open the app: <https://octo-black.vercel.app> and sign in.
 2. Go to **Settings** (bottom bar, or the gear icon).
 3. In **Business profile**, find the **WhatsApp** box.
-4. In **Number customers message**, put the number you want people to see, e.g.
-   `+1 555 181 8705`. This is cosmetic — it is not used for routing.
-5. In **Meta phone number ID**, paste `1433371373195279`. Use the ID, *not* the
-   phone number.
-6. Press **Check with Meta**.
-7. If it passes, press **Connect WhatsApp**.
+4. In **Number customers message**, put the shop's real number, e.g.
+   `+254 110 724 035`.
+5. In **Meta phone number ID**, paste the ID of *that* number — the long number
+   on the same line as the number in Meta → WhatsApp → API Setup. Not the phone
+   number, and not the WhatsApp Business Account ID.
+6. Press **Check with Meta**. It now replies with the number Meta thinks the ID
+   belongs to, whether the number is activated, and whether it is a test line.
+7. If Meta says the number isn't activated yet, type a 6-digit PIN in the box
+   that appears and press **Activate number**. Meta has no dashboard button for
+   this step — activation is API-only, and until it runs every send fails with
+   error 133010.
+8. Press **Connect WhatsApp**.
 
 **Checkpoint:** the box says **WhatsApp is connected** with a green **Live**
-badge, and **Check with Meta** replies something like *"Meta confirms this ID
-belongs to +1 555 181-8705."*
+badge, and **Check with Meta** names the shop's own number and says it is
+activated.
+
+### Why 133010 "not registered" appears
+
+Three different situations produce it, and only one is a typo:
+
+| What you see | What it actually means | Fix |
+| --- | --- | --- |
+| Correct ID, test number (`+1 555…`) | Meta's test line is not yours to activate. | Add the shop's own number in Meta, then use its ID. |
+| Correct ID, own number | The number was added but never registered. | Press **Activate number** with a 6-digit PIN. |
+| Wrong ID | The ID belongs to another number or account. | Copy the ID from the same line as the number in API Setup. |
 
 Underneath the buttons there is a short checklist that reads the server's own
 settings. When everything is right it says **"Everything WhatsApp needs is in
@@ -226,42 +247,64 @@ What each switch sends:
 
 ---
 
-## Part 4 — Allow your own phone to receive test messages
+## Part 4 — Add the shop's own number to the WhatsApp account
 
-Meta only lets a test number message phone numbers that have been verified
-(up to five).
+This is the one step that needs a human, because the code arrives by SMS or
+call on the shop's phone.
 
-1. Open <https://business.facebook.com/wa/manage/phone-numbers/?business_id=1333252978890329>
-2. Find **+1 555 181 8705** → **Manage**.
-3. Add **your own WhatsApp number** in the **To** field / **Add phone number**.
-4. Meta sends you a code on WhatsApp — type it back into the page.
+1. Open <https://business.facebook.com/wa/manage/phone-numbers/>.
+2. **Add phone number** → enter the shop's number with country code.
+3. Choose **SMS** or **Call**, type the code Meta sends, and give the number a
+   display name (the shop name).
+4. Back on **Meta → WhatsApp → API Setup**, the new number appears with its own
+   **Phone number ID** — copy it.
 
-**Checkpoint:** your number is listed as a recipient for the test number.
+**Checkpoint:** the number is listed as *Verified*, and its phone number ID is
+the one you paste in Octo.
+
+If Meta says the number is already on WhatsApp: a number used in the WhatsApp
+Business app has to be removed from the app first (WhatsApp Business → Settings
+→ Account → Delete my account), or moved with Meta's coexistence onboarding.
+Either way Meta owns that decision, not this app.
+
+### Allow a test recipient (only needed while demoing with the test number)
+
+Meta only lets a test number message numbers verified on that page (up to five).
+Add your own phone under the test number's **To** field if you are still trying
+the demo line.
 
 ---
 
-## Part 5 — Point Meta's webhook at the app
+## Part 5 — Two subscriptions, both required
 
-1. Open <https://developers.facebook.com/apps/1020791123715000/whatsapp-business/wa-dev-console/>
-2. **Configuration** → **Webhook** → **Edit**.
-3. **Callback URL:** `https://octo-black.vercel.app/api/whatsapp/webhook`
-4. **Verify token:** the exact string you invented for `WHATSAPP_VERIFY_TOKEN`.
-   Character for character — a trailing space counts.
-5. Click **Verify and save**.
-6. In the field list, click **Subscribe** on **messages**.
+Meta has two separate switches. The app's webhook is already configured for
+this deployment (callback `https://octo-black.vercel.app/api/whatsapp/webhook`,
+field `messages`, `active: true`), so only the second one is left.
 
-**Checkpoint:** Meta accepted the URL (no red error), and `messages` shows as
-subscribed.
+1. **Settings → WhatsApp → Deliver customer messages to Octo.**
+2. Paste the **WhatsApp Business Account ID** (the long number on the
+   *WhatsApp Business Account* line in Meta → WhatsApp → API Setup).
+3. Press **Subscribe account**.
 
-If verification fails: the two strings differ, or the app was not redeployed
-after adding `WHATSAPP_VERIFY_TOKEN`.
+**Checkpoint:** *"Meta will now deliver this account's messages to Octo."*
+
+Without this step Meta receives the customer's message and forwards it nowhere —
+the phone is fine, the number is activated, and nothing ever arrives. It is the
+single most common reason a "finished" setup stays silent.
+
+If you would rather do it in Meta's dashboard: **WhatsApp → Configuration →
+Webhook → Manage**, where the account appears with a **Subscribe** button.
+
+If verification fails there: `WHATSAPP_VERIFY_TOKEN` in Vercel must be the
+exact string you type in Meta, character for character.
 
 ---
 
 ## Part 6 — Send a real message
 
-1. From your verified phone, message **+1 555 181 8705**: *"Hi, how much is a
-   haircut?"*
+1. From a different phone, message the shop's own number: *"Hi, how much is a
+   haircut?"* The business line cannot message itself, so a test from the same
+   handset will fail with error 131021.
 2. Wait a few seconds.
 
 **Checkpoint:** a reply arrives on WhatsApp, and the chat appears in Octo under
@@ -273,7 +316,7 @@ the lines the webhook prints. They are deliberately explicit:
 | Log line | What it means | Fix |
 | --- | --- | --- |
 | `No business has whatsapp_phone_id = …` | The message arrived but no business claims that number ID. | Settings → WhatsApp → paste the ID → **Connect WhatsApp**. |
-| `WhatsApp is disconnected for business …` | The message was saved, but the line is switched off, so nothing replied. | Press **Connect WhatsApp**. |
+| `WhatsApp is disconnected for business …` | The message was saved, but the line is switched off, so nothing replied. | Press **Connect WhatsApp** (it now verifies and activates first). |
 | `Webhook message had no metadata.phone_number_id` | Meta sent a payload without a number ID, so routing is impossible. | Usually a test payload from Meta's own console — send a real message. |
 | `No business …` never appears at all | The webhook is not being called. | Re-check Part 5's callback URL and the `messages` subscription. |
 | `WhatsApp send failed 401` | The token is expired or lacks permission. | Generate a permanent token (Part 1b) and update `WHATSAPP_ACCESS_TOKEN`. |
