@@ -179,10 +179,14 @@ export interface VerifyResult {
  * a handful of verified recipients, but it is not the shop's own line, so the
  * assistant must never be sold as "live" on it.
  */
-export function isTestNumber(displayPhoneNumber?: string, platformType?: string): boolean {
+export function isTestNumber(displayPhoneNumber?: string, verifiedName?: string): boolean {
+  // Meta's test numbers are always US 555 numbers, usually named "Test Number".
+  // Deliberately not platform_type: a real number that has merely not been
+  // activated yet also reports NOT_APPLICABLE, and calling that a test line
+  // would send owners chasing the wrong fix.
   const digits = (displayPhoneNumber ?? "").replace(/\D/g, "");
   if (digits.startsWith("1555")) return true;
-  return platformType === "NOT_APPLICABLE";
+  return /^test number$/i.test((verifiedName ?? "").trim());
 }
 
 /**
@@ -260,7 +264,7 @@ export async function verifyPhoneNumberId(
     }
 
     const number = data.display_phone_number ?? "this number";
-    const test = isTestNumber(data.display_phone_number, data.platform_type);
+    const test = isTestNumber(data.display_phone_number, data.verified_name);
     // Meta only activates a number through `POST /{id}/register`; until that
     // has run, every send fails with 133010 even though the ID is valid.
     const registered = data.platform_type === "CLOUD_API";
