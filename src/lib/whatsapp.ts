@@ -83,8 +83,20 @@ function explainSendError(status: number, raw: string): string {
   if (code === 131026 || /not a valid whatsapp|recipient.*whatsapp/i.test(detail)) {
     return "That number isn't on WhatsApp, or it can't receive messages from this business number.";
   }
-  if (code === 133010 || /not registered/i.test(detail)) {
-    return "The business number isn't registered for the Cloud API. Check the phone number ID in Meta → WhatsApp → API Setup.";
+  if (code === 131021 || /same as the sender|messag(e|ing) your own/i.test(detail)) {
+    return "WhatsApp can't deliver a message from a number to itself. Test with a different phone — your own WhatsApp, not the business line.";
+  }
+  if (code === 133010 || /account not registered|not registered/i.test(detail)) {
+    return "This number isn't activated for the Cloud API yet. Meta only activates numbers through an API call, so open Settings → WhatsApp and press Activate (you choose a 6-digit PIN there).";
+  }
+  if (code === 133005) {
+    return "That activation PIN is wrong. It has to match the 6-digit PIN chosen when the number was first activated.";
+  }
+  if (code === 133006) {
+    return "Meta wants this number verified again. Add it in Meta → WhatsApp → Phone numbers, approve the SMS code, then press Activate here.";
+  }
+  if (code === 133016) {
+    return "Meta has temporarily blocked activation for this number (10 tries per 72 hours). Wait a day or two and try again.";
   }
   if (status === 401 || status === 403) {
     return "Meta refused the request. The token is missing a permission — it needs whatsapp_business_messaging.";
@@ -150,8 +162,27 @@ export interface VerifyResult {
   ok: boolean;
   displayPhoneNumber?: string;
   verifiedName?: string;
+  /** Meta's own lifecycle word: CONNECTED, PENDING, … */
+  status?: string;
+  /** CLOUD_API once activated; NOT_APPLICABLE before that. */
+  platformType?: string;
+  /** Meta's free +1 555 test line: fine for a demo, useless to customers. */
+  isTestNumber?: boolean;
+  /** True when Meta will actually deliver messages for this number. */
+  registered?: boolean;
   /** Human-readable sentence shown next to the input in Settings. */
   message: string;
+}
+
+/**
+ * Meta hands every new app one free US test number (+1 555-…). It can send to
+ * a handful of verified recipients, but it is not the shop's own line, so the
+ * assistant must never be sold as "live" on it.
+ */
+export function isTestNumber(displayPhoneNumber?: string, platformType?: string): boolean {
+  const digits = (displayPhoneNumber ?? "").replace(/\D/g, "");
+  if (digits.startsWith("1555")) return true;
+  return platformType === "NOT_APPLICABLE";
 }
 
 /**
@@ -179,7 +210,7 @@ export async function verifyPhoneNumberId(
 
   try {
     const response = await fetch(
-      `https://graph.facebook.com/${GRAPH_VERSION}/${id}?fields=display_phone_number,verified_name`,
+      `https://graph.facebook.com/${GRAPH_VERSION}/${id}?fields=display_phone_number,verified_name,status,platform_type,code_verification_status`,
       {
         headers: { Authorization: `Bearer ${line.accessToken}` },
         signal: AbortSignal.timeout(10_000),
@@ -189,6 +220,9 @@ export async function verifyPhoneNumberId(
     const data = (await response.json().catch(() => ({}))) as {
       display_phone_number?: string;
       verified_name?: string;
+      status?: string;
+      platform_type?: string;
+      code_verification_status?: string;
       error?: { message?: string };
     };
 
@@ -226,14 +260,145 @@ export async function verifyPhoneNumberId(
     }
 
     const number = data.display_phone_number ?? "this number";
+    const test = isTestNumber(data.display_phone_number, data.platform_type);
+    // Meta only activates a number through `POST /{id}/register`; until that
+    // has run, every send fails with 133010 even though the ID is valid.
+    const registered = data.platform_type === "CLOUD_API";
+    const who = `${number}${data.verified_name ? ` (${data.verified_name})` : ""}`;
+
+    if (test) {
+      return {
+        ok: true,
+        displayPhoneNumber: data.display_phone_number,
+        verifiedName: data.verified_name,
+        status: data.status,
+        platformType: data.platform_type,
+        isTestNumber: true,
+        registered,
+        message: `Meta confirms this ID belongs to ${who} — that is Meta's free test number, not your business line. You can try the assistant with it, but customers have to message your own number.`,
+      };
+    }
+
     return {
       ok: true,
       displayPhoneNumber: data.display_phone_number,
       verifiedName: data.verified_name,
-      message: `Meta confirms this ID belongs to ${number}${data.verified_name ? ` (${data.verified_name})` : ""}.`,
+      status: data.status,
+      platformType: data.platform_type,
+      isTestNumber: false,
+      registered,
+      message: registered
+        ? `Meta confirms this ID belongs to ${who} and the number is activated.`
+        : `Meta confirms this ID belongs to ${who}, but the number isn't activated yet — Meta activates numbers only through an API call. Press Activate below and choose a 6-digit PIN.`,
     };
   } catch (error) {
     console.error("WhatsApp verify error", error);
+    return { ok: false, message: "Couldn't reach Meta. Check the connection and try again." };
+  }
+}
+
+export interface RegisterResult {
+  ok: boolean;
+  message: string;
+}
+
+/**
+ * Activate a number for the Cloud API.
+ *
+ * Meta deliberately has no dashboard button for this: `POST /{id}/register` is
+ * the only way, and until it runs every send fails with 133010. The PIN becomes
+ * the number's two-step-verification PIN (6 digits, chosen here by the owner).
+ * Wrong or expired states are translated, never returned raw.
+ */
+export async function registerPhoneNumber(
+  phoneNumberId: string,
+  pin: string,
+  line: WhatsAppLine | null = envWhatsAppLine(),
+): Promise<RegisterResult> {
+  const id = (phoneNumberId ?? "").replace(/\D/g, "");
+  if (id.length < 6) {
+    return { ok: false, message: "That doesn't look like a phone number ID." };
+  }
+  if (!/^\d{6}$/.test(pin)) {
+    return { ok: false, message: "The PIN must be exactly 6 digits." };
+  }
+  if (!line) {
+    return {
+      ok: false,
+      message: "The server has no WhatsApp access token, so it can't activate anything.",
+    };
+  }
+
+  try {
+    const response = await fetch(
+      `https://graph.facebook.com/${GRAPH_VERSION}/${id}/register`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${line.accessToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ messaging_product: "whatsapp", pin }),
+        signal: AbortSignal.timeout(15_000),
+      },
+    );
+
+    const data = (await response.json().catch(() => ({}))) as {
+      success?: boolean;
+      error?: { code?: number; message?: string };
+    };
+
+    if (response.ok && data.success !== false) {
+      return {
+        ok: true,
+        message: "Meta activated this number. Customers can message it now.",
+      };
+    }
+
+    const code = data.error?.code ?? 0;
+    const detail = data.error?.message ?? "";
+    console.error("WhatsApp register failed", response.status, code, detail.slice(0, 200));
+
+    if (code === 133005) {
+      return {
+        ok: false,
+        message:
+          "That PIN doesn't match the one this number already uses. Try the 6 digits you chose earlier, or reset two-step verification in Meta → WhatsApp → Phone numbers.",
+      };
+    }
+    if (code === 133006) {
+      return {
+        ok: false,
+        message:
+          "Meta wants this number verified again before it can be activated. Open Meta → WhatsApp → Phone numbers, approve the SMS code for the number, then press Activate here.",
+      };
+    }
+    if (code === 133016) {
+      return {
+        ok: false,
+        message: "Meta has blocked activation for this number for 72 hours (too many tries). Try again tomorrow.",
+      };
+    }
+    if (code === 133015) {
+      return {
+        ok: false,
+        message: "This number was deleted very recently. Wait five minutes, then try again.",
+      };
+    }
+    if (code === 100 && /not available for smb|coexistence/i.test(detail)) {
+      return {
+        ok: false,
+        message:
+          "This number is still used in the WhatsApp Business app. Open Meta Business Suite → Inbox → WhatsApp once to move it over, then press Activate again.",
+      };
+    }
+
+    return {
+      ok: false,
+      message: `Meta didn't activate this number${detail ? ` (${detail})` : ""}. Check the ID in Meta → WhatsApp → API Setup and try once more.`,
+    };
+  } catch (error) {
+    console.error("WhatsApp register error", error);
     return { ok: false, message: "Couldn't reach Meta. Check the connection and try again." };
   }
 }

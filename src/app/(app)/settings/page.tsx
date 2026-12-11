@@ -66,6 +66,10 @@ export default function SettingsPage() {
   const [checkResult, setCheckResult] = React.useState<{ ok: boolean; message: string } | null>(
     null,
   );
+  /** Meta activates numbers only through the API, so this panel collects the PIN. */
+  const [activating, setActivating] = React.useState(false);
+  const [activation, setActivation] = React.useState<{ ok: boolean; message: string } | null>(null);
+  const [pin, setPin] = React.useState("");
 
   const phoneId = (business.whatsapp_phone_id ?? "").trim();
 
@@ -92,8 +96,12 @@ export default function SettingsPage() {
     }
   }
 
-  /** Connecting needs the Meta ID — the phone number alone can't receive messages. */
-  function connectWhatsApp() {
+  /**
+   * Connecting needs the Meta ID, and Meta needs the number activated first.
+   * Flipping the badge without asking Meta is how a line ends up "Live" while
+   * every real message fails with 133010.
+   */
+  async function connectWhatsApp() {
     if (!/^\d{6,}$/.test(phoneId)) {
       toast.error("Add the Meta phone number ID first", {
         description:
@@ -101,8 +109,69 @@ export default function SettingsPage() {
       });
       return;
     }
-    updateBusiness({ whatsapp_phone_id: phoneId, whatsapp_connected: true });
-    toast.success("WhatsApp connected");
+    setChecking(true);
+    setCheckResult(null);
+    try {
+      const response = await fetch("/api/whatsapp/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phoneNumberId: phoneId }),
+      });
+      const data = (await response.json()) as {
+        ok?: boolean;
+        message?: string;
+        registered?: boolean;
+      };
+      setCheckResult({
+        ok: Boolean(data.ok),
+        message: data.message ?? "The server didn't answer. Try again.",
+      });
+      if (!data.ok) return;
+
+      if (data.registered) {
+        updateBusiness({ whatsapp_phone_id: phoneId, whatsapp_connected: true });
+        toast.success("WhatsApp connected");
+        return;
+      }
+
+      // Valid ID, not activated: ask for the PIN instead of pretending it works.
+      setActivation({
+        ok: false,
+        message:
+          "Meta says this number isn't activated yet. Choose a 6-digit PIN below and press Activate — Meta has no dashboard button for this step.",
+      });
+    } catch {
+      setCheckResult({ ok: false, message: "Couldn't reach the server. Check your connection." });
+    } finally {
+      setChecking(false);
+    }
+  }
+
+  /** POST /register, then switch the line on for real. */
+  async function activateLine() {
+    if (!/^\d{6}$/.test(pin)) {
+      setActivation({ ok: false, message: "Choose exactly 6 digits." });
+      return;
+    }
+    setActivating(true);
+    try {
+      const response = await fetch("/api/whatsapp/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phoneNumberId: phoneId, pin }),
+      });
+      const data = (await response.json()) as { ok?: boolean; message?: string };
+      setActivation({ ok: Boolean(data.ok), message: data.message ?? "Try again." });
+      if (data.ok) {
+        updateBusiness({ whatsapp_phone_id: phoneId, whatsapp_connected: true });
+        setPin("");
+        toast.success("WhatsApp activated");
+      }
+    } catch {
+      setActivation({ ok: false, message: "Couldn't reach the server. Check your connection." });
+    } finally {
+      setActivating(false);
+    }
   }
 
   return (
@@ -244,11 +313,51 @@ export default function SettingsPage() {
                   Disconnect
                 </Button>
               ) : (
-                <Button size="sm" onClick={connectWhatsApp}>
+                <Button size="sm" onClick={connectWhatsApp} disabled={checking}>
                   Connect WhatsApp
                 </Button>
               )}
             </div>
+
+            {activation ? (
+              <div className="rounded-md border border-border bg-background p-3">
+                <p
+                  role="status"
+                  className={cn(
+                    "text-sm font-medium",
+                    activation.ok ? "text-primary" : "text-accent",
+                  )}
+                >
+                  {activation.message}
+                </p>
+                {!activation.ok ? (
+                  <div className="mt-2.5 flex flex-wrap items-end gap-2">
+                    <Field label="6-digit PIN" htmlFor="activate-pin" className="w-32">
+                      <Input
+                        id="activate-pin"
+                        inputMode="numeric"
+                        maxLength={6}
+                        value={pin}
+                        onChange={(event) =>
+                          setPin(event.target.value.replace(/\D/g, "").slice(0, 6))
+                        }
+                        placeholder="123456"
+                        autoComplete="off"
+                      />
+                    </Field>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={activateLine}
+                      disabled={activating || pin.length !== 6}
+                    >
+                      {activating ? <Loader2 className="animate-spin" /> : <ShieldCheck />}
+                      {activating ? "Activating…" : "Activate number"}
+                    </Button>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
 
             {checkResult ? (
               <p

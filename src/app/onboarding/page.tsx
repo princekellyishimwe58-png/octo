@@ -49,6 +49,9 @@ const STEPS = [
 
 const DRAFT_KEY = "octo.onboarding.v1";
 
+/** Numbers are compared the way Meta does: digits only, no +, spaces or dashes. */
+const digitsOf = (value: string) => value.replace(/\D/g, "");
+
 interface Draft {
   step: number;
   name: string;
@@ -64,6 +67,10 @@ interface Draft {
   phoneId: string;
   /** True only when Meta confirmed the ID — a typo must not switch the line on. */
   phoneVerified: boolean;
+  /** Meta has activated the number for the Cloud API (POST /register). */
+  phoneActivated: boolean;
+  /** Where the test message goes: the owner's own phone, never the line itself. */
+  testPhone: string;
   tested: boolean;
 }
 
@@ -80,6 +87,8 @@ const initialDraft: Draft = {
   whatsapp: "",
   phoneId: "",
   phoneVerified: false,
+  phoneActivated: false,
+  testPhone: "",
   tested: false,
 };
 
@@ -194,6 +203,13 @@ function OnboardingWizard() {
       if (draft.phoneId.trim() && !/^\d{6,}$/.test(draft.phoneId.trim())) {
         return "The phone number ID is the long number Meta shows — no spaces or letters. Clear it if you'd rather connect later.";
       }
+      if (draft.testPhone.replace(/\D/g, "").length < 9) {
+        return "Add the phone you'll test from — your own WhatsApp, so you can see the assistant answer.";
+      }
+      // WhatsApp cannot deliver a message from a number to that same number.
+      if (digitsOf(draft.testPhone) === digitsOf(draft.whatsapp)) {
+        return "The test has to come from a different phone than the business line — use your own WhatsApp.";
+      }
     }
     return null;
   }
@@ -224,9 +240,11 @@ function OnboardingWizard() {
       // Saving the ID here is what makes the new line receive messages: the
       // webhook routes each incoming chat by this exact number.
       whatsapp_phone_id: draft.phoneId.trim() || null,
-      // Only a line Meta confirmed is switched on; an unchecked ID is saved so
-      // the owner can finish it later, but it does not pretend to be live.
-      whatsapp_connected: Boolean(draft.phoneId.trim()) && draft.phoneVerified,
+      // Only a line Meta confirmed *and* activated is switched on. An unchecked
+      // or unregistered ID is saved so the owner can finish it later, but it
+      // never pretends to be live: WhatsApp answers 133010 until it is.
+      whatsapp_connected:
+        Boolean(draft.phoneId.trim()) && draft.phoneVerified && draft.phoneActivated,
       hours,
     };
     completeOnboarding({
@@ -746,7 +764,19 @@ function StepWhatsApp({
   const [testing, setTesting] = React.useState(false);
   const [result, setResult] = React.useState<{ ok: boolean; text: string } | null>(null);
   const [verifying, setVerifying] = React.useState(false);
-  const [verified, setVerified] = React.useState<{ ok: boolean; text: string } | null>(null);
+  const [verified, setVerified] = React.useState<{
+    ok: boolean;
+    text: string;
+    /** Meta will actually deliver messages on this number. */
+    activated?: boolean;
+    /** Meta's free +1 555 line: fine to try, useless to customers. */
+    testNumber?: boolean;
+    /** The number Meta says this ID belongs to, which is what step 3 wants. */
+    displayNumber?: string;
+  } | null>(null);
+  const [pin, setPin] = React.useState("");
+  const [activating, setActivating] = React.useState(false);
+  const [activation, setActivation] = React.useState<{ ok: boolean; text: string } | null>(null);
 
   const phoneId = draft.phoneId.trim();
 
@@ -775,17 +805,62 @@ function StepWhatsApp({
         ok?: boolean;
         message?: string;
         displayPhoneNumber?: string;
+        registered?: boolean;
+        isTestNumber?: boolean;
       };
-      setVerified({ ok: Boolean(data.ok), text: data.message ?? "The server didn't answer. Try again." });
-      setDraft((prev) => ({ ...prev, phoneVerified: Boolean(data.ok) }));
-      // Meta just told us the real number, so fill it in if the owner skipped it.
-      if (data.ok && data.displayPhoneNumber && !draft.whatsapp.trim()) {
-        setDraft((prev) => ({ ...prev, whatsapp: data.displayPhoneNumber ?? "" }));
-      }
+      setVerified({
+        ok: Boolean(data.ok),
+        text: data.message ?? "The server didn't answer. Try again.",
+        activated: Boolean(data.registered),
+        testNumber: Boolean(data.isTestNumber),
+        displayNumber: data.displayPhoneNumber,
+      });
+      setActivation(null);
+      setDraft((prev) => ({
+        ...prev,
+        phoneVerified: Boolean(data.ok),
+        phoneActivated: Boolean(data.registered),
+        // Meta just told us the real number, so fill it in if the owner skipped it.
+        whatsapp: data.ok && data.displayPhoneNumber && !prev.whatsapp.trim()
+          ? data.displayPhoneNumber
+          : prev.whatsapp,
+      }));
     } catch {
       setVerified({ ok: false, text: "Couldn't reach the server. Check your connection and try again." });
     } finally {
       setVerifying(false);
+    }
+  }
+
+  /**
+   * Meta activates a number only through the API, so this is the button that
+   * turns "valid ID" into "a line that can really send". The six digits become
+   * the number's two-step-verification PIN.
+   */
+  async function activate() {
+    if (!/^\d{6}$/.test(pin)) {
+      setActivation({ ok: false, text: "Choose exactly 6 digits — you'll need this PIN again later." });
+      return;
+    }
+    setActivating(true);
+    setActivation(null);
+    try {
+      const response = await fetch("/api/whatsapp/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phoneNumberId: phoneId, pin }),
+      });
+      const data = (await response.json()) as { ok?: boolean; message?: string };
+      setActivation({ ok: Boolean(data.ok), text: data.message ?? "The server didn't answer. Try again." });
+      if (data.ok) {
+        setDraft((prev) => ({ ...prev, phoneActivated: true }));
+        setVerified((prev) => (prev ? { ...prev, text: `${prev.text} Activated.`, activated: true } : prev));
+        setPin("");
+      }
+    } catch {
+      setActivation({ ok: false, text: "Couldn't reach the server. Check your connection and try again." });
+    } finally {
+      setActivating(false);
     }
   }
 
@@ -801,8 +876,12 @@ function StepWhatsApp({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          to: draft.whatsapp,
+          // The test goes to the phone in the owner's hand, never to the line
+          // itself: WhatsApp refuses to deliver a message from a number to
+          // that same number (error 131021).
+          to: draft.testPhone || draft.whatsapp,
           businessName: draft.name || "your business",
+          businessNumber: draft.whatsapp,
           // Send the test from the owner's own line once they've connected it.
           phoneNumberId: phoneId || undefined,
         }),
@@ -901,6 +980,48 @@ function StepWhatsApp({
               {verified.text}
             </p>
           ) : null}
+
+          {/* A valid ID is not a working line: Meta answers 133010 until the
+              number has been registered through the API, and no dashboard
+              button does that. */}
+          {verified?.ok && !verified.activated ? (
+            <div className="mt-3 rounded-md border border-border bg-background p-3">
+              <p className="text-sm font-semibold">Turn this number on</p>
+              <p className="mt-1 text-[13px] leading-relaxed text-muted-foreground">
+                Meta only switches a number on through an API call, so it can&apos;t be
+                done in their dashboard. Pick a 6-digit PIN and we&apos;ll do it here. Keep
+                the PIN: it is the number&apos;s two-step-verification code.
+              </p>
+              <div className="mt-2.5 flex flex-wrap items-end gap-2">
+                <Field label="6-digit PIN" htmlFor="wa-pin" className="w-32">
+                  <Input
+                    id="wa-pin"
+                    inputMode="numeric"
+                    maxLength={6}
+                    value={pin}
+                    onChange={(event) => setPin(event.target.value.replace(/\D/g, "").slice(0, 6))}
+                    placeholder="123456"
+                    autoComplete="off"
+                  />
+                </Field>
+                <Button variant="secondary" size="sm" onClick={activate} disabled={activating || pin.length !== 6}>
+                  {activating ? <Loader2 className="animate-spin" /> : <CheckCircle2 />}
+                  {activating ? "Activating…" : "Activate number"}
+                </Button>
+              </div>
+              {activation ? (
+                <p
+                  role="status"
+                  className={cn(
+                    "mt-2.5 rounded-md px-3 py-2 text-sm font-medium",
+                    activation.ok ? "bg-primary-soft text-primary" : "bg-accent-soft text-accent",
+                  )}
+                >
+                  {activation.text}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
           <p className="mt-3 text-[13px] text-muted-foreground">
             Stuck on a Meta screen?{" "}
             <a
@@ -928,9 +1049,35 @@ function StepWhatsApp({
               autoComplete="tel"
             />
           </Field>
+          {verified?.ok && verified.displayNumber && digitsOf(verified.displayNumber) !== digitsOf(draft.whatsapp) ? (
+            <p className="mt-2 rounded-md bg-accent-soft px-3 py-2 text-[13px] font-medium text-accent">
+              Careful: Meta says that ID belongs to {verified.displayNumber}. Customers can only
+              reach you on the line whose ID you pasted, so put {" "}
+              {verified.testNumber ? "your own business number, not a test line" : verified.displayNumber}{" "}
+              here.
+            </p>
+          ) : null}
         </GuideStep>
         <GuideStep number={4} title="Test it">
-          We&apos;ll send a test message and your assistant will answer it.
+          We&apos;ll send a test message to the phone you enter below and your assistant will
+          answer it. It has to be a different phone from the business line — WhatsApp
+          won&apos;t deliver a message from a number to itself.
+          <Field
+            label="The phone you'll test from"
+            htmlFor="wa-test-phone"
+            className="mt-3"
+            hint="Your own WhatsApp, e.g. +254 700 000 000."
+          >
+            <Input
+              id="wa-test-phone"
+              type="tel"
+              inputMode="tel"
+              value={draft.testPhone}
+              onChange={(event) => setDraft((prev) => ({ ...prev, testPhone: event.target.value }))}
+              placeholder="+254 700 000 000"
+              autoComplete="tel"
+            />
+          </Field>
           <div className="mt-3">
             <Button variant="soft" onClick={test} disabled={testing}>
               {testing ? <Loader2 className="animate-spin" /> : <Sparkles />}

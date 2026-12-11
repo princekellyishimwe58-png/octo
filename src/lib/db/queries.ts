@@ -331,6 +331,17 @@ export async function setOwnerPhone(db: Sql, ownerId: string, phone: string | nu
   await db`update businesses set notify_phone = ${phone} where owner_id = ${ownerId}`;
 }
 
+/**
+ * Record that Meta has activated a line for this owner.
+ * Scoped by owner_id, and only when the saved id is the one just activated, so
+ * a stale tab cannot switch a different number on.
+ */
+export async function markLineActivated(db: Sql, ownerId: string, phoneNumberId: string) {
+  await db`
+    update businesses set whatsapp_connected = true
+    where owner_id = ${ownerId} and whatsapp_phone_id = ${phoneNumberId}`;
+}
+
 // ------------------------------------------------------- conversations + chat
 
 export async function findConversation(

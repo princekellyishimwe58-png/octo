@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { registerPhoneNumber, sendWhatsAppText } from "@/lib/whatsapp";
 
 /**
  * TEMPORARY diagnostic route — deleted after the Cloud API setup is verified.
@@ -89,6 +90,21 @@ export async function GET(request: Request) {
     probes.edge = await graph(`${id}/whatsapp_business_account`, token);
     probes.settings = await graph(`${id}/settings`, token);
     out.fieldProbes = probes;
+  }
+
+  // 5. Exercise the shipped activation + send helpers against real Meta, so
+  //    the code the app runs is what gets tested — not a hand-written curl.
+  const registerPin = new URL(request.url).searchParams.get("register");
+  if (id && registerPin) {
+    out.activation = await registerPhoneNumber(id, registerPin);
+    out.afterActivation = await graph(
+      `${id}?fields=status,platform_type,is_pin_enabled,code_verification_status`,
+      token,
+    );
+    out.testSend = await sendWhatsAppText("254110724035", "Octo diagnostic send (ignore)", {
+      phoneNumberId: id,
+      accessToken: token,
+    });
   }
 
   return NextResponse.json(out, { headers: { "Cache-Control": "no-store" } });

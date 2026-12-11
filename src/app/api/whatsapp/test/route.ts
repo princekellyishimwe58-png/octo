@@ -16,7 +16,12 @@ import { getOwner } from "@/lib/session";
  * saved line always wins, so one owner can never send from another shop's number.
  */
 export async function POST(request: Request) {
-  let body: { to?: string; businessName?: string; phoneNumberId?: string };
+  let body: {
+    to?: string;
+    businessName?: string;
+    phoneNumberId?: string;
+    businessNumber?: string;
+  };
   try {
     body = await request.json();
   } catch {
@@ -43,10 +48,28 @@ export async function POST(request: Request) {
 
   const to = (body.to ?? "").toString().slice(0, 30);
   const businessName = (body.businessName ?? "your business").toString().slice(0, 80);
+  const businessNumber = (body.businessNumber ?? "").toString().slice(0, 30);
 
   if (to.replace(/\D/g, "").length < 9) {
     return NextResponse.json(
-      { sent: false, message: "Enter the WhatsApp number customers use." },
+      { sent: false, message: "Enter the phone you'll test from — your own WhatsApp." },
+      { status: 400 },
+    );
+  }
+
+  // WhatsApp refuses to deliver a message from a number to that same number
+  // (error 131021). Catch it here, with an instruction, instead of letting Meta
+  // answer in codes.
+  if (
+    businessNumber.replace(/\D/g, "").length >= 9 &&
+    to.replace(/\D/g, "") === businessNumber.replace(/\D/g, "")
+  ) {
+    return NextResponse.json(
+      {
+        sent: false,
+        message:
+          "That's the business line itself — WhatsApp can't send a message from a number to that same number. Put the phone in your hand instead (your own WhatsApp).",
+      },
       { status: 400 },
     );
   }
