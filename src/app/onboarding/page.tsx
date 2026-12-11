@@ -21,6 +21,7 @@ import type { Business, BusinessType, DayKey, Faq, Service } from "@/lib/types";
 import { BUSINESS_TYPES, businessTypeLabel, starterPack } from "@/lib/templates";
 import { OctoMark } from "@/components/octo-mark";
 import { AssistantTestDialog } from "@/components/assistant-tester";
+import { SessionBanner } from "@/components/session-banner";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Field, Input, Textarea, FieldError } from "@/components/ui/field";
@@ -310,6 +311,7 @@ function OnboardingWizard() {
       </header>
 
       <main className="mx-auto w-full max-w-2xl px-4 pb-40 pt-6">
+        <SessionBanner />
         {draft.step === 0 ? (
           <StepBusiness draft={draft} setDraft={setDraft} chooseType={chooseType} />
         ) : null}

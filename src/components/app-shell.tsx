@@ -14,6 +14,7 @@ import { unreadCount } from "@/lib/analytics";
 import { cn, initials, avatarColor } from "@/lib/utils";
 import { OctoMark } from "./octo-mark";
 import { SavedPill } from "./saved-pill";
+import { SessionBanner } from "./session-banner";
 import { ThemeToggle } from "./theme-toggle";
 
 /**
@@ -153,6 +154,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {/* ---------- Page content ---------- */}
       <main className="md:pl-64">
         <div className="mx-auto w-full max-w-6xl px-4 pb-32 pt-5 md:px-8 md:pb-16 md:pt-10">
+          <SessionBanner />
           {children}
         </div>
       </main>

@@ -14,6 +14,7 @@ import { createSampleWorkspace } from "./sample-data";
  */
 
 const LOCAL_KEY = "octo.workspace.v1";
+const DRAFT_KEY = "octo.pending.v1";
 
 /** Thrown when the server says the session is gone, so the UI can re-sign-in. */
 export class UnauthorizedError extends Error {
@@ -101,6 +102,32 @@ export async function seedDemoWorkspace(): Promise<Workspace> {
   const workspace = createSampleWorkspace();
   writeLocal(workspace);
   return workspace;
+}
+
+/**
+ * Keep unsaved edits on the device while the session is dead.
+ *
+ * When the server answers 401 there is nowhere to send the workspace, so it is
+ * parked here instead of being thrown away with the page.
+ */
+export function savePendingDraft(workspace: Workspace): void {
+  try {
+    window.localStorage.setItem(DRAFT_KEY, JSON.stringify(workspace));
+  } catch {
+    // Storage full or blocked: the edits stay in memory either way.
+  }
+}
+
+/** Claim the parked draft, if one survived a re-sign-in. Handed over once. */
+export function takePendingDraft(): Workspace | null {
+  try {
+    const raw = window.localStorage.getItem(DRAFT_KEY);
+    if (!raw) return null;
+    window.localStorage.removeItem(DRAFT_KEY);
+    return JSON.parse(raw) as Workspace;
+  } catch {
+    return null;
+  }
 }
 
 /** Wipe local edits and start the demo again (Settings → Reset sample data). */

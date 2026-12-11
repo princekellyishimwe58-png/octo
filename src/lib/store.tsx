@@ -16,8 +16,10 @@ import {
   isDemoMode,
   loadWorkspace,
   resetDemoWorkspace,
+  savePendingDraft,
   saveWorkspace,
   seedDemoWorkspace,
+  takePendingDraft,
   UnauthorizedError,
 } from "./repo";
 import { uid } from "./utils";
@@ -39,6 +41,8 @@ interface OctoContextValue {
   savedAt: number | null;
   demoMode: boolean;
   error: string | null;
+  /** The session died mid-session; edits are parked on this device. */
+  sessionExpired: boolean;
 
   updateBusiness: (patch: Partial<Business>) => void;
   /** Demo shortcut: load the sample salon so the full design can be seen. */
@@ -79,6 +83,7 @@ export function OctoProvider({ children }: { children: React.ReactNode }) {
   const [error, setError] = React.useState<string | null>(null);
   /** Learned on the first load: no database means demo data on this device. */
   const [demo, setDemo] = React.useState(false);
+  const [sessionExpired, setSessionExpired] = React.useState(false);
   const dirty = React.useRef(false);
 
   // Initial load: real workspace, or the demo salon on a first visit.
@@ -98,8 +103,19 @@ export function OctoProvider({ children }: { children: React.ReactNode }) {
         // A brand-new owner starts at the wizard with a blank workspace. The
         // sample salon is one tap away (see `loadSampleData`).
         if (!cancelled) {
-          setWorkspace(existing ?? createEmptyWorkspace());
-          setDemo(isDemoMode());
+          const demoNow = isDemoMode();
+          // Edits parked when the last session expired win: the owner typed them
+          // and the server never got them, so replay them over what we loaded.
+          const pending = demoNow ? null : takePendingDraft();
+          setWorkspace(pending ?? existing ?? createEmptyWorkspace());
+          if (pending) {
+            dirty.current = true;
+            toast.info("Restored your unsaved changes", {
+              description: "We saved them while you were signed out.",
+            });
+          }
+          setDemo(demoNow);
+          setSessionExpired(false);
           setReady(true);
         }
       } catch (err) {
@@ -133,7 +149,7 @@ export function OctoProvider({ children }: { children: React.ReactNode }) {
 
   // Debounced autosave — 600ms after the last keystroke.
   React.useEffect(() => {
-    if (!ready || !dirty.current) return;
+    if (!ready || !dirty.current || sessionExpired) return;
     const timer = setTimeout(async () => {
       setSaving(true);
       try {
@@ -142,7 +158,14 @@ export function OctoProvider({ children }: { children: React.ReactNode }) {
         setError(null);
       } catch (err) {
         if (err instanceof UnauthorizedError) {
-          window.location.replace("/login");
+          // Do not navigate away: a hard redirect would silently discard edits
+          // the owner just made. Park them on the device and ask for a sign-in.
+          savePendingDraft(workspace);
+          setSessionExpired(true);
+          setError(null);
+          toast.error("Your session expired", {
+            description: "Your changes are kept on this device. Sign in again to save them.",
+          });
           return;
         }
         setError(
@@ -158,7 +181,7 @@ export function OctoProvider({ children }: { children: React.ReactNode }) {
       }
     }, 600);
     return () => clearTimeout(timer);
-  }, [workspace, ready]);
+  }, [workspace, ready, sessionExpired]);
 
   const value: OctoContextValue = {
     workspace,
@@ -167,6 +190,7 @@ export function OctoProvider({ children }: { children: React.ReactNode }) {
     savedAt,
     demoMode: demo,
     error,
+    sessionExpired,
 
     updateBusiness: (patch) =>
       commit((ws) => ({ ...ws, business: { ...ws.business, ...patch } })),
