@@ -85,6 +85,14 @@ export function OctoProvider({ children }: { children: React.ReactNode }) {
   React.useEffect(() => {
     let cancelled = false;
     (async () => {
+      // The sign-in page has no workspace to load. Asking for one only 401s, and
+      // that bounce would send /login to /login — a reload loop that never lets
+      // the owner reach the "Send me a sign-in code" button.
+      if (window.location.pathname === "/login") {
+        if (!cancelled) setReady(true);
+        return;
+      }
+
       try {
         const existing = await loadWorkspace();
         // A brand-new owner starts at the wizard with a blank workspace. The
@@ -99,7 +107,13 @@ export function OctoProvider({ children }: { children: React.ReactNode }) {
         // The session expired or the cookie was cleared: go and get a new one
         // rather than showing an empty dashboard that cannot save.
         if (err instanceof UnauthorizedError) {
-          window.location.replace("/login");
+          // Never bounce the page we are already on: /login must stay put so it
+          // can render. Anywhere else, go and get a fresh session.
+          if (window.location.pathname !== "/login") {
+            window.location.replace("/login");
+            return;
+          }
+          setReady(true);
           return;
         }
         setError(err instanceof Error ? err.message : "We could not load your business. Please refresh.");
