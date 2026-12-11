@@ -70,6 +70,9 @@ export default function SettingsPage() {
   const [activating, setActivating] = React.useState(false);
   const [activation, setActivation] = React.useState<{ ok: boolean; message: string } | null>(null);
   const [pin, setPin] = React.useState("");
+  const [wabaId, setWabaId] = React.useState("");
+  const [subscribing, setSubscribing] = React.useState(false);
+  const [wabaResult, setWabaResult] = React.useState<{ ok: boolean; message: string } | null>(null);
 
   const phoneId = (business.whatsapp_phone_id ?? "").trim();
 
@@ -144,6 +147,25 @@ export default function SettingsPage() {
       setCheckResult({ ok: false, message: "Couldn't reach the server. Check your connection." });
     } finally {
       setChecking(false);
+    }
+  }
+
+  /** Subscribe the WhatsApp Business Account to this app (delivery depends on it). */
+  async function subscribeAccount() {
+    setSubscribing(true);
+    setWabaResult(null);
+    try {
+      const response = await fetch("/api/whatsapp/subscribe", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ wabaId }),
+      });
+      const data = (await response.json()) as { ok?: boolean; message?: string };
+      setWabaResult({ ok: Boolean(data.ok), message: data.message ?? "Try again." });
+    } catch {
+      setWabaResult({ ok: false, message: "Couldn't reach the server. Check your connection." });
+    } finally {
+      setSubscribing(false);
     }
   }
 
@@ -370,6 +392,50 @@ export default function SettingsPage() {
                 {checkResult.message}
               </p>
             ) : null}
+
+            {/* Meta's second subscription, per account. Missing this is why a
+                perfectly configured number still receives nothing. */}
+            <div className="rounded-md border border-border bg-background p-3">
+              <p className="text-sm font-semibold">Deliver customer messages to Octo</p>
+              <p className="mt-1 text-[13px] leading-relaxed text-muted-foreground">
+                Paste the <strong>WhatsApp Business Account ID</strong> from Meta → WhatsApp →
+                API Setup (the long number on the <em>WhatsApp Business Account</em> line, not the
+                phone number) and press Subscribe. Meta then forwards that account&apos;s messages
+                here; without it they stop at Meta.
+              </p>
+              <div className="mt-2.5 flex flex-wrap items-end gap-2">
+                <Field label="WhatsApp Business Account ID" htmlFor="waba-id" className="w-56">
+                  <Input
+                    id="waba-id"
+                    inputMode="numeric"
+                    value={wabaId}
+                    onChange={(event) => setWabaId(event.target.value.replace(/\D/g, ""))}
+                    placeholder="102290123456789"
+                    autoComplete="off"
+                  />
+                </Field>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={subscribeAccount}
+                  disabled={subscribing || wabaId.length < 6}
+                >
+                  {subscribing ? <Loader2 className="animate-spin" /> : <ShieldCheck />}
+                  {subscribing ? "Subscribing…" : "Subscribe account"}
+                </Button>
+              </div>
+              {wabaResult ? (
+                <p
+                  role="status"
+                  className={cn(
+                    "mt-2.5 text-sm font-medium",
+                    wabaResult.ok ? "text-primary" : "text-accent",
+                  )}
+                >
+                  {wabaResult.message}
+                </p>
+              ) : null}
+            </div>
 
             <div className="border-t border-border pt-4">
               <WhatsAppHealth
