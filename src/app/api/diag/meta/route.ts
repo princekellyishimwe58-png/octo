@@ -92,7 +92,34 @@ export async function GET(request: Request) {
     out.fieldProbes = probes;
   }
 
-  // 5. Is the webhook actually subscribed? An unpublished or unsubscribed app
+  // 5. Point the app's webhook at us with the verify token from the env, so a
+  //    empty subscription list stops being a silent reason no chat arrives.
+  const appSecretEarly = process.env.WHATSAPP_APP_SECRET?.trim();
+  const subscribe = new URL(request.url).searchParams.get("subscribe");
+  if (subscribe && appSecretEarly) {
+    const appIdForSubscribe = process.env.WHATSAPP_APP_ID ?? "1020791123715000";
+    const appToken = `${appIdForSubscribe}|${appSecretEarly}`;
+    const response = await fetch(
+      `https://graph.facebook.com/${VERSION}/${appIdForSubscribe}/subscriptions`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          object: "whatsapp_business_account",
+          callback_url: new URL(request.url).origin + "/api/whatsapp/webhook",
+          verify_token: process.env.WHATSAPP_VERIFY_TOKEN ?? "",
+          fields: "messages",
+          access_token: appToken,
+        }),
+      },
+    );
+    out.subscribeResult = {
+      status: response.status,
+      body: await response.json().catch(() => ({})),
+    };
+  }
+
+  // 6. Is the webhook actually subscribed? An unpublished or unsubscribed app
   //    looks perfectly configured and silently receives nothing.
   const appId = process.env.WHATSAPP_APP_ID ?? "1020791123715000";
   const appSecret = process.env.WHATSAPP_APP_SECRET?.trim();
@@ -101,7 +128,7 @@ export async function GET(request: Request) {
     ? await graph(`${appId}/subscriptions`, `${appId}|${appSecret}`)
     : { skipped: "no app secret" };
 
-  // 6. Exercise the shipped activation + send helpers against real Meta, so
+  // 7. Exercise the shipped activation + send helpers against real Meta, so
   //    the code the app runs is what gets tested — not a hand-written curl.
   const registerPin = new URL(request.url).searchParams.get("register");
   if (id && registerPin) {
