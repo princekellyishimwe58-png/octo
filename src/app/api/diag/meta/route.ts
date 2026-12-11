@@ -65,5 +65,31 @@ export async function GET(request: Request) {
   out.wabaIds = [...wabaIds];
   out.numbers = numbers;
 
+  // 4. Which parent/relationship fields does the phone-number node accept? If
+  //    one of them names the WhatsApp account, the number can be added and
+  //    registered without the owner hunting for a WABA id in the dashboard.
+  const id = process.env.WHATSAPP_PHONE_NUMBER_ID;
+  if (id) {
+    const probes: Record<string, unknown> = {};
+    for (const field of [
+      "waba_id",
+      "whatsapp_business_account",
+      "business_id",
+      "status",
+      "is_on_biz_app",
+      "is_pin_enabled",
+      "platform_type",
+      "quality_rating",
+      "throughput",
+      "certificate",
+      "webhook_configuration",
+    ]) {
+      probes[field] = await graph(`${id}?fields=${field}`, token);
+    }
+    probes.edge = await graph(`${id}/whatsapp_business_account`, token);
+    probes.settings = await graph(`${id}/settings`, token);
+    out.fieldProbes = probes;
+  }
+
   return NextResponse.json(out, { headers: { "Cache-Control": "no-store" } });
 }
