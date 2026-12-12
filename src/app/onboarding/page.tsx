@@ -956,7 +956,7 @@ function StepWhatsApp({
                   phoneVerified: false,
                 }));
               }}
-              placeholder="1433371373195279"
+              placeholder="1234567890123456"
               autoComplete="off"
             />
           </Field>

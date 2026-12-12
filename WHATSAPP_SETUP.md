@@ -1,15 +1,24 @@
 # WhatsApp go-live checklist
 
-Everything in **Meta already exists** — the app, the business portfolio, the
-WhatsApp number and the system user. What is left is: put the secrets into
-Vercel, then connect the number inside Octo, then point Meta's webhook at the
-app.
+The server side is done: secrets are in Vercel, the webhook is registered with
+Meta, and the assistant answers a genuinely signed webhook payload in
+production. What is left is the part only you can do — give Meta a real phone
+number, then switch it on.
 
-Work through the parts in order. Each part ends with a checkpoint — something
+Read only the part you are on. Each part ends with a **checkpoint**: something
 you should actually see. If you don't see it, stop there and read the
 troubleshooting table at the bottom instead of carrying on.
 
-Roughly 20 minutes, most of it waiting for Vercel to redeploy.
+---
+
+## The one thing that cannot be skipped
+
+**Meta's free test number can never carry a customer.** It shows as
+`+1 555 181 8705`, Meta owns it, and Meta refuses every attempt to switch it on
+(error `#10` — application does not have permission). It is for demos only.
+
+That is why the last setup run failed. Nothing was wrong with the code, the ID
+or the token: the number itself was not eligible.
 
 ---
 
@@ -18,15 +27,21 @@ Roughly 20 minutes, most of it waiting for Vercel to redeploy.
 | Thing | Value |
 | --- | --- |
 | Meta app | **Octo Assistant** — app ID `1020791123715000` |
-| Business portfolio | **Octo** — `1333252978890329` (Facebook Page claimed into it) |
-| WhatsApp Business Account | `2179881482923576` |
-| WhatsApp test number | **+1 555 181 8705** |
-| Phone number ID | `1433371373195279` |
+| Business portfolio | **Octo** — `1333252978890329` |
 | System user | `octo-server-1` (`61596949982994`) — *Messages* access on the WhatsApp account, *Manage app* on the app |
+| The salon's own number | **+254 783 377 120** |
+| Webhook callback | `https://octo-black.vercel.app/api/whatsapp/webhook` |
+| Webhook field | `messages`, `active: true` |
 
-The phone number ID was checked against Meta with a live token and returned
-`display_phone_number: +1 555 181-8705`. So the ID in this file is correct — if
-Meta ever rejects it, the problem is the token, not the ID.
+Two numbers in Meta look alike and must not be swapped:
+
+| What | Where Meta shows it | Goes into |
+| --- | --- | --- |
+| **Phone number ID** | API Setup, same line as the number | Octo → Settings → **Meta phone number ID** |
+| **WhatsApp Business Account ID** | API Setup, the *WhatsApp Business Account* line | Octo → Settings → **Deliver customer messages to Octo** |
+
+The old test account (`2179881482923576` / `1433371373195279`) is retired. Any
+document, screenshot or note still pointing at it is out of date.
 
 ---
 
@@ -166,7 +181,7 @@ for go-live. Use the shop's own number.
 2. Go to **Settings** (bottom bar, or the gear icon).
 3. In **Business profile**, find the **WhatsApp** box.
 4. In **Number customers message**, put the shop's real number, e.g.
-   `+254 110 724 035`.
+   `+254 783 377 120`.
 5. In **Meta phone number ID**, paste the ID of *that* number — the long number
    on the same line as the number in Meta → WhatsApp → API Setup. Not the phone
    number, and not the WhatsApp Business Account ID.
@@ -209,8 +224,10 @@ If **Check with Meta** says the server has no access token, Part 2 did not
 finish — check the variable name and that you redeployed after adding it.
 
 If it says Meta didn't recognise the ID, you most likely pasted the phone
-number or the WhatsApp Business Account ID (`2179881482923576`). The phone
-number ID is the shorter one, `1433371373195279`.
+number or the WhatsApp Business Account ID instead. Three long numbers look
+alike: the **phone number ID** (use this one), the **WhatsApp Business Account
+ID** (goes in **Deliver customer messages to Octo**), and the **App ID** (goes
+nowhere). Copy the ID from the same line as the number in API Setup.
 
 ---
 

@@ -119,16 +119,21 @@ they reach Octo. You may have done this already — check.
 
 ## Step 4 — Connect the number and send one message (2 min)
 
+Meta's free `+1 555 181 8705` test number cannot be used for real customers —
+Meta refuses to switch it on. Add the salon's own number in Meta first; see
+[WHATSAPP_SETUP.md](WHATSAPP_SETUP.md) Part 3 for the exact clicks.
+
 1. Sign in at <https://octo-black.vercel.app/login>.
 2. Finish the short setup wizard if it appears.
-3. Go to **Settings → WhatsApp**. In the **Phone number ID** box paste:
-
-   ```
-   1433371373195279
-   ```
-
-   Press **Check with Meta**, then **Connect WhatsApp**.
-4. From a different phone, send a WhatsApp message to **+1 555 181 8705**.
+3. Go to **Settings → WhatsApp**. Paste the **phone number ID** of the salon's
+own number — the long number on the same line as the number in Meta → WhatsApp
+→ API Setup. Not the phone number, and not the WhatsApp Business Account ID.
+4. Press **Check with Meta**.
+5. Type a 6-digit PIN and press **Activate number** — Meta has no dashboard
+   button for this, so this is the only way a number starts working.
+6. Press **Connect WhatsApp**, then paste the **WhatsApp Business Account ID**
+   under **Deliver customer messages to Octo** and press **Subscribe account**.
+7. From a different phone, send a WhatsApp message to **+254 783 377 120**.
    Count to ten. Open **Conversations** in Octo.
 
 **You're done when:** your message is there and the assistant has replied under

@@ -315,7 +315,7 @@ export default function SettingsPage() {
                     setCheckResult(null);
                     updateBusiness({ whatsapp_phone_id: event.target.value });
                   }}
-                  placeholder="1433371373195279"
+                  placeholder="1234567890123456"
                 />
               </Field>
             </div>
